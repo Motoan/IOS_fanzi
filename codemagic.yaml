@@ -22,7 +22,9 @@ workflows:
         # 失败就停，不用等整包编译
         script: |
           set -e
-          swiftc FanzicheKey/Core/Crypto/AES128CBC.swift Tests/AESVectors.swift -o /tmp/aesv
+          swiftc FanzicheKey/Core/Crypto/AES128CBC.swift \
+                 FanzicheKey/Core/Crypto/PhoneCipher.swift \
+                 Tests/AESVectors.swift -o /tmp/aesv
           /tmp/aesv
 
       - name: Install XcodeGen

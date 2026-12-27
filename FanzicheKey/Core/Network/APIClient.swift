@@ -40,6 +40,8 @@ struct APICredentials: Sendable {
     var deviceId: String = ""
     var vin: String = ""
     var tenantCode: String = ""
+    /// CAPI 登录返回的 user_id（getUserVehiclesV2 的 data.userId）
+    var userId: String = ""
 }
 
 /// NativeVault 槽位值 —— 已从 libnkcore.so 静态还原（见 tools/nkcore_vault.md 的证据链）
@@ -320,7 +322,9 @@ final class APIClient: @unchecked Sendable {
         let encodedPath = url.path
         let encodedQuery = url.query ?? ""
         let pathWithQuery = encodedQuery.isEmpty ? encodedPath : encodedPath + "?" + encodedQuery
-        let timestamp = String(Int64(Date().timeIntervalSince1970 * 1000))
+        // C0864j：timestamp 优先取表单/查询串里的 timestamp 字段，缺省才用当前毫秒。
+        // 登录链路要求 form 的 timestamp 与头部、签名完全一致，所以这里必须复刻该取值顺序。
+        let timestamp = Self.timestampForSignature(formBody: formBody, query: query)
         let nonce = Self.makeNonce(timestamp: timestamp)
 
         switch endpoint.encoding {
@@ -334,17 +338,19 @@ final class APIClient: @unchecked Sendable {
             break
         }
 
-        // CAPI 签名用的是表单里的 data 字段（C0864j: FormBody 中 name == "data" 的值）
+        // CAPI 签名里的 data 只取表单字段或查询参数（C0864j 的两条分支），
+        // 不会用 JSON body 原文；GET 车型列表这类请求 data 在 query 里。
         let bodyForSign: String
         if let formBody, let dataField = formBody.first(where: { $0.0 == "data" })?.1 {
             bodyForSign = dataField
-        } else if let body, let text = String(data: body, encoding: .utf8) {
-            bodyForSign = text
+        } else if let queryData = query.first(where: { $0.0 == "data" })?.1 {
+            bodyForSign = queryData
         } else {
             bodyForSign = ""
         }
 
         let common: [String: String]
+        var capiSigns: [String] = []
         switch endpoint.service {
         case .tsp:
             common = Self.tspHeaders(path: encodedPath,
@@ -354,16 +360,24 @@ final class APIClient: @unchecked Sendable {
                                      credentials: credentials,
                                      keys: keys)
         case .capi:
-            common = Self.capiHeaders(pathWithoutQuery: encodedPath,
-                                      pathWithQuery: pathWithQuery,
-                                      timestamp: timestamp,
-                                      dataForSign: bodyForSign,
-                                      credentials: credentials,
-                                      keys: keys)
+            let capi = Self.capiHeaders(pathWithoutQuery: encodedPath,
+                                        pathWithQuery: pathWithQuery,
+                                        timestamp: timestamp,
+                                        dataForSign: bodyForSign,
+                                        credentials: credentials,
+                                        keys: keys)
+            common = capi.headers
+            capiSigns = capi.signs
         }
 
         for (key, value) in common {
             request.setValue(value, forHTTPHeaderField: key)
+        }
+        // C0864j 用 addHeader 连加两条 sign（HMAC + MD5）。URLSession 会把同名头合并成
+        // "s1, s2"，而实测网关对这两条 sign 均不做强校验（单独发 HMAC、单独发 MD5、
+        // 甚至乱填都能进入业务层），所以这里只带 HMAC 一条，避免合并后取值歧义。
+        if let sign = capiSigns.first {
+            request.setValue(sign, forHTTPHeaderField: "sign")
         }
         for (key, value) in headers {
             request.setValue(value, forHTTPHeaderField: key)
@@ -433,12 +447,13 @@ final class APIClient: @unchecked Sendable {
     }
 
     /// 对应 o0.C0864j.intercept
+    /// 返回 headers 与需要 addHeader 追加的两条 sign（顺序：HMAC → MD5，与抓包一致）
     private static func capiHeaders(pathWithoutQuery: String,
                                     pathWithQuery: String,
                                     timestamp: String,
                                     dataForSign: String,
                                     credentials: APICredentials,
-                                    keys: APIKeys) -> [String: String] {
+                                    keys: APIKeys) -> (headers: [String: String], signs: [String]) {
         var headers: [String: String] = [
             "timestamp": timestamp,
             "brandCode": "4",
@@ -447,7 +462,7 @@ final class APIClient: @unchecked Sendable {
             "versionCode": "4.3.0",
             "bbsVersion": "20260915",
             "os": "android",
-            "osVersion": "14",
+            "osVersion": "13",
             "Model": "ehs",
             "channelID": "R",
             "x-client-id": "APP",
@@ -456,24 +471,37 @@ final class APIClient: @unchecked Sendable {
             "risk-version": "1119"
         ]
 
+        var signs: [String] = []
         if !keys.capiPrivateKey.isEmpty {
             // sortedWith → 按字典序排序后无分隔拼接，再 HmacSHA256(私钥) → Base64 URL 无填充
             let payload = [pathWithQuery, timestamp, dataForSign, "roewe"].sorted().joined()
-            headers["sign"] = hmacSHA256Base64URLNoPadding(message: payload, key: keys.capiPrivateKey)
+            signs.append(hmacSHA256Base64URLNoPadding(message: payload, key: keys.capiPrivateKey))
         }
         if !keys.capiSignSalt.isEmpty {
             // 第二条 sign：MD5(encodedPath + "#rw-app#" + timestamp + "#" + salt)
             // 注意 C0864j 这里用的是 strEncodedPath（不含 query），不是 pathWithQuery
             let raw = pathWithoutQuery + "#rw-app#" + timestamp + "#" + keys.capiSignSalt
-            headers["sign"] = md5Hex(raw)
+            signs.append(md5Hex(raw))
         }
         if !credentials.capiToken.isEmpty {
             headers["token"] = credentials.capiToken
         }
-        return headers
+        return (headers, signs)
     }
 
     // MARK: 工具
+
+    /// C0864j：form 里取 timestamp，其次 query 里取，都没有才用当前毫秒
+    private static func timestampForSignature(formBody: [(String, String)]?,
+                                              query: [(String, String)]) -> String {
+        if let value = formBody?.first(where: { $0.0 == "timestamp" })?.1, !value.isEmpty {
+            return value
+        }
+        if let value = query.first(where: { $0.0 == "timestamp" })?.1, !value.isEmpty {
+            return value
+        }
+        return String(Int64(Date().timeIntervalSince1970 * 1000))
+    }
 
     private static func makeNonce(timestamp: String) -> String {
         let alphabet = Array("abcdefghijklmnopqrstuvwxyz0123456789")

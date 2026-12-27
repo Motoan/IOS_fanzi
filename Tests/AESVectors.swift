@@ -94,6 +94,18 @@ struct AESVectorRunner {
             failures += 1
         }
 
+        // 4. 手机号密文（PKCS5 + base64(iv‖ct) + URL 编码）：2026-12-27 登录抓包向量
+        let phoneCipher = "EkDeWyzRl10uZ0u%2BtrAIlvhDggl6fmd71qvlGv4%2F52I%3D"
+        do {
+            check("手机号密文解密", try PhoneCipher.decrypt(phoneCipher), "15927288790")
+            check("手机号加解密往返",
+                  try PhoneCipher.decrypt(PhoneCipher.encrypt("15927288790")),
+                  "15927288790")
+        } catch {
+            print("FAIL  手机号密文 \(error)")
+            failures += 1
+        }
+
         if failures == 0 {
             print("\nALL PASS")
             exit(0)

@@ -24,6 +24,30 @@ enum AES128CBC {
         return unpad80(raw)
     }
 
+    // MARK: - PKCS5 / PKCS7（CAPI 手机号加密用，Java 侧 aes/CBC/PKCS5Padding）
+
+    static func encryptPKCS5(_ plain: [UInt8], iv: [UInt8], key: [UInt8]) throws -> [UInt8] {
+        try crypt(padPKCS5(plain), iv: iv, key: key, decrypt: false)
+    }
+
+    static func decryptPKCS5(_ cipher: [UInt8], iv: [UInt8], key: [UInt8]) throws -> [UInt8] {
+        let raw = try crypt(cipher, iv: iv, key: key, decrypt: true)
+        return try unpadPKCS5(raw)
+    }
+
+    /// 补齐 1...16 个字节，值为补齐长度（AES 分组 16 字节，PKCS5 语义等同 PKCS7）
+    static func padPKCS5(_ data: [UInt8]) -> [UInt8] {
+        let n = 16 - (data.count % 16)
+        return data + [UInt8](repeating: UInt8(n), count: n)
+    }
+
+    static func unpadPKCS5(_ data: [UInt8]) throws -> [UInt8] {
+        guard let last = data.last else { return data }
+        let n = Int(last)
+        guard (1...16).contains(n), n <= data.count else { throw CryptoError.badDataLength }
+        return Array(data.dropLast(n))
+    }
+
     /// 0x80 + 0x00 填充
     static func pad80(_ data: [UInt8]) -> [UInt8] {
         guard !data.isEmpty else { return data }

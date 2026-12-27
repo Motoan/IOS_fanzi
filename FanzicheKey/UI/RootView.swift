@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 根视图：登录态分流。页面结构待实机截图到位后按 1.6.0 逐屏复刻。
+/// 根视图：登录态分流
 struct RootView: View {
     @EnvironmentObject private var session: AppSession
 
@@ -9,40 +9,8 @@ struct RootView: View {
             if session.isLoggedIn {
                 MainTabView()
             } else {
-                LoginPlaceholderView()
+                LoginView()
             }
-        }
-    }
-}
-
-struct LoginPlaceholderView: View {
-    @EnvironmentObject private var session: AppSession
-    @State private var phone = ""
-    @State private var code = ""
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            VStack(spacing: 18) {
-                Text("凡子车控")
-                    .font(.system(size: 30, weight: .bold))
-                    .foregroundStyle(.white)
-                Text("飞凡汽车 · 数字钥匙")
-                    .font(.footnote)
-                    .foregroundStyle(.gray)
-                TextField("手机号", text: $phone)
-                    .textFieldStyle(.roundedBorder)
-                    .keyboardType(.numberPad)
-                TextField("短信验证码", text: $code)
-                    .textFieldStyle(.roundedBorder)
-                    .keyboardType(.numberPad)
-                Button("登录") {
-                    RLog("login tapped, entering main view")
-                    session.isLoggedIn = true
-                }
-                .buttonStyle(.borderedProminent)
-            }
-            .padding(28)
         }
     }
 }

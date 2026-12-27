@@ -38,7 +38,9 @@ jobs:
         # 纯 Swift AES 的自检：FIPS-197 标准向量 + 真机抓包向量
         # 放最前面，错了立刻失败，不用等整个 build
         run: |
-          swiftc FanzicheKey/Core/Crypto/AES128CBC.swift Tests/AESVectors.swift -o /tmp/aesv
+          swiftc FanzicheKey/Core/Crypto/AES128CBC.swift \
+                 FanzicheKey/Core/Crypto/PhoneCipher.swift \
+                 Tests/AESVectors.swift -o /tmp/aesv
           /tmp/aesv
 
       - name: Install XcodeGen
