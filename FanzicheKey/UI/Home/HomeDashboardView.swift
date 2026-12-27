@@ -22,6 +22,58 @@ struct HomeSnapshot {
     static let mock = HomeSnapshot()
 }
 
+extension HomeSnapshot {
+    /// 用 TSP 车况填快照（字段→源：Period / Lock / AC / Door）
+    init(status: VehicleStatus) {
+        self.init()
+        let period = status.period
+        let lock = status.lock
+        let ac = status.ac
+        let door = status.door
+
+        if let soc = period?.bmsPackSocDsp ?? period?.bmsPackSoc {
+            batteryPercent = Int(soc.rounded())
+        }
+        if let range = period?.imcuVehElecRng {
+            rangeKm = Int(range.rounded())
+        }
+        if let odo = period?.vehOdo {
+            totalMileageKm = Int(odo.rounded())
+        }
+        if let cabin = period?.acInCarTemperature {
+            cabinTempC = cabin
+        }
+        if let temp = ac?.acLTemDspCmd {
+            acSetTempC = Int(temp.rounded())
+        }
+        if let pressure = period?.frontLeftTirePressure, pressure > 0 {
+            tirePressureBar = Double(pressure) / 100
+        }
+        switch lock?.vehLockingState {
+        case 1: lockStateText = "已锁"
+        case 2: lockStateText = "未锁"
+        default: lockStateText = "未知"
+        }
+        onlineText = status.isOnLine == 1 ? "在线" : "离线"
+
+        let doors = [door?.frontLeftDoorStatus, door?.frontRightDoorStatus,
+                     door?.rearLeftDoorOpenStatus, door?.rearRightDoorOpenStatus]
+        doorsClosed = doors.allSatisfy { ($0 ?? 0) == 0 } && (door?.trunkOpenStatus ?? 0) == 0
+
+        if let lat = period?.latitude, let lon = period?.longitude,
+           lat != 0 || lon != 0 {
+            locationTitle = String(format: "%.4f, %.4f", lat, lon)
+        }
+        if let eventTime = period?.eventTime, eventTime > 0 {
+            let date = Date(timeIntervalSince1970: TimeInterval(eventTime) / 1000)
+            let formatter = DateFormatter()
+            formatter.dateFormat = "HH:mm"
+            formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+            vehicleClock = formatter.string(from: date)
+        }
+    }
+}
+
 // MARK: - 首页
 
 /// 1.6.0 首页车况页，逐像素对照 `ios_shots\s00_launch.png`

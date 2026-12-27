@@ -47,6 +47,67 @@ final class AppSession: ObservableObject {
         vehicles.first(where: { $0.vin == currentVin }) ?? vehicles.first
     }
 
+    // MARK: 车况 / 远控
+
+    @Published var snapshot = HomeSnapshot()
+    @Published var statusError: String?
+    @Published var commandBusy = false
+    @Published var toast: String?
+    @Published var lastRefresh: Date?
+
+    private let vehicleService = VehicleService()
+
+    func refreshStatus(silent: Bool = false) async {
+        guard let vin = currentVin, !vin.isEmpty else { return }
+        do {
+            let status = try await vehicleService.status(vin: vin)
+            snapshot = HomeSnapshot(status: status)
+            statusError = nil
+            lastRefresh = Date()
+            if !silent {
+                RLog("车况刷新 ok soc=\(snapshot.batteryPercent)% 续航=\(snapshot.rangeKm)km 锁=\(snapshot.lockStateText)")
+            }
+        } catch {
+            statusError = error.localizedDescription
+            RLog("车况刷新失败: \(error.localizedDescription)")
+        }
+    }
+
+    func run(_ command: VehicleCommand) async {
+        guard let vin = currentVin, !commandBusy else { return }
+        commandBusy = true
+        defer { commandBusy = false }
+        RLog("远控开始 \(command.displayName) payload=\(Self.debugPayload(command))")
+        do {
+            let message = try await vehicleService.run(command, vin: vin)
+            toast = message
+            RLog("远控完成 \(command.displayName): \(message)")
+            await refreshStatus(silent: true)
+        } catch {
+            toast = error.localizedDescription
+            RLog("远控失败 \(command.displayName): \(error.localizedDescription)")
+        }
+    }
+
+    func handleQuickAction(_ action: QuickAction) async {
+        switch action {
+        case .lock: await run(.lock)
+        case .unlock: await run(.unlock)
+        case .window: await run(.window(action: .vent))
+        case .tailgate: await run(.silentUnlockTrunk(value: 1))
+        case .findCar: await run(.seek(start: true, durationSeconds: 10))
+        case .rearDefrost: await run(.rearWindowHeat(turnOn: true))
+        case .seat, .passiveEntry:
+            break // 由首页自己弹座椅面板 / 提示
+        }
+    }
+
+    private static func debugPayload(_ command: VehicleCommand) -> String {
+        guard let payload = try? VehicleService.payload(for: command),
+              let data = try? JSONEncoder().encode(payload) else { return "-" }
+        return String(data: data, encoding: .utf8) ?? "-"
+    }
+
     // MARK: 会话恢复
 
     func bootstrap() {

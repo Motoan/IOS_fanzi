@@ -24,6 +24,7 @@ enum AppRoute: Hashable {
 }
 
 struct MainTabView: View {
+    @EnvironmentObject private var session: AppSession
     @State private var path: [AppRoute] = []
 
     var body: some View {
@@ -31,12 +32,26 @@ struct MainTabView: View {
         // 全部二级页面走 push 栈。
         NavigationStack(path: $path) {
             HomeDashboardView(
+                snapshot: session.snapshot,
+                onQuickAction: { action in
+                    Task { await session.handleQuickAction(action) }
+                },
                 onOpenSettings: { path.append(.settings) },
                 onOpenBleKey: { path.append(.bleKeyConsole) },
                 onOpenBattery: { path.append(.battery) },
                 onOpenMileage: { path.append(.mileage) },
                 onOpenSmartTravel: { path.append(.smartTravel) }
             )
+            .refreshable { await session.refreshStatus() }
+            .task {
+                await session.refreshStatus()
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    if Task.isCancelled { break }
+                    await session.refreshStatus(silent: true)
+                }
+            }
+            .overlay(alignment: .bottom) { toastView }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: AppRoute.self) { route in
                 switch route {
@@ -47,6 +62,39 @@ struct MainTabView: View {
                 case .smartTravel: SmartTravelView()
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var toastView: some View {
+        if let toast = session.toast {
+            Text(toast)
+                .font(.footnote)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.bottom, 24)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .task(id: toast) {
+                    try? await Task.sleep(nanoseconds: 2_500_000_000)
+                    session.toast = nil
+                }
+        } else if session.commandBusy {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("指令下发中…").font(.footnote)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.ultraThinMaterial, in: Capsule())
+            .padding(.bottom, 24)
+        } else if let error = session.statusError {
+            Text(error)
+                .font(.footnote)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.red.opacity(0.2), in: Capsule())
+                .padding(.bottom, 24)
         }
     }
 }
