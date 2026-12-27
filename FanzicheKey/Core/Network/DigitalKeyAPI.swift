@@ -31,53 +31,53 @@ struct DigitalKeyAPI {
                   phoneModel: String) async throws -> QueryKeyResponse {
         let body = QueryKeyRequest(vin: vin, deviceId: deviceId,
                                    phoneBrand: phoneBrand, phoneModel: phoneModel)
-        return try await client.requestEnvelope(Endpoints.queryDigitalKey, body: body)
+        return try await client.requestEnvelope(Endpoints.TSP.queryDigitalKey, body: body)
     }
 
     /// 按 keyId 请求云端下发钥匙
     func downloadKey(keyId: String) async throws {
-        _ = try await client.requestJSONValue(Endpoints.downloadDigitalKey,
+        _ = try await client.requestJSONValue(Endpoints.TSP.downloadDigitalKey,
                                               body: DownloadKeyRequest(keyId: keyId))
     }
 
     func activationStatus(vin: String) async throws -> JSONValue {
-        try await client.requestJSONValue(Endpoints.getCarActivationStatus,
+        try await client.requestJSONValue(Endpoints.TSP.getCarActivationStatus,
                                           body: VinRequest(vin: vin))
     }
 
     func publicKeyExchange(vin: String, body: VinRequest) async throws -> PublicKeyExchangeResponse {
-        try await client.requestEnvelope(Endpoints.publicKeyExchange, body: body)
+        try await client.requestEnvelope(Endpoints.TSP.publicKeyExchange, body: body)
     }
 
     func uploadActivationCondition(_ body: UploadActivationConditionRequest)
         async throws -> UploadActivationConditionResponse {
-        try await client.requestEnvelope(Endpoints.uploadActivationCondition, body: body)
+        try await client.requestEnvelope(Endpoints.TSP.uploadActivationCondition, body: body)
     }
 
     func uploadK1WriteResult(vin: String) async throws {
-        _ = try await client.requestJSONValue(Endpoints.uploadK1WriteResult,
+        _ = try await client.requestJSONValue(Endpoints.TSP.uploadK1WriteResult,
                                               body: VinRequest(vin: vin))
     }
 
     func syncRTC(keyId: String, rnd: String) async throws -> TimeSyncResponse {
-        try await client.requestEnvelope(Endpoints.syncDigitalKeyRtc,
+        try await client.requestEnvelope(Endpoints.TSP.syncDigitalKeyRtc,
                                          body: TimeSyncRequest(keyId: keyId, rnd: rnd))
     }
 
     func generateCalibration(vin: String, body: QueryCalibrationBody)
         async throws -> CalibrationGenerateResponse {
-        try await client.requestEnvelope(Endpoints.generateBleCalibration, body: body)
+        try await client.requestEnvelope(Endpoints.TSP.generateBleCalibration, body: body)
     }
 
     func generateTSK(pk2: String, sp12: String, checkNum: String,
                      requestId: String) async throws {
         _ = try await client.requestJSONValue(
-            Endpoints.generateTsk,
+            Endpoints.TSP.generateTsk,
             body: GenerateTskRequest(pk2: pk2, sp12: sp12,
                                      checkNum: checkNum, requestId: requestId))
     }
 
     func initWhiteBox(_ body: WhiteBoxInitRequest) async throws {
-        _ = try await client.requestJSONValue(Endpoints.initWhiteBox, body: body)
+        _ = try await client.requestJSONValue(Endpoints.TSP.initWhiteBox, body: body)
     }
 }

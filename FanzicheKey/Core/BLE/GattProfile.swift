@@ -57,8 +57,6 @@ enum BleConstants {
 /// 车辆指令（msgId / commandId），日志实证：msgId=3, commandId=1 → 0x03 0x01
 enum VehicleCommandId: UInt8 {
     case notifyPhoneState = 0x01   // 0301 移动终端状态通知（APP_STOP_MOVE）
-    case rkeOpen = 0x00            // 解锁
-    case rkeClose = 0x01           // 锁车
     case k1Active = 0xF3           // K1 激活
 }
 
