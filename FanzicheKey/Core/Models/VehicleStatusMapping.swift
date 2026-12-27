@@ -103,7 +103,7 @@ extension BatterySnapshot {
         // 实时功率 kW = V × A / 1000
         snap.instantPowerKW = snap.hvVoltage * snap.hvCurrent / 1000.0
 
-        if let target = status.imcuCharge?.imcuChrgTrgtSocDsp
+        if let target = status.imcuCharge?.imcuChrgTrgtSocDspCmd
             ?? status.hvBattery?.bmsOnboardChargeTargetSoc {
             snap.chargeLimit = target
         }
@@ -180,10 +180,10 @@ extension VehicleHealthSnapshot {
 
 // MARK: - 里程与电耗
 
-extension MileageSnapshot {
+extension MileageScreenSnapshot {
 
-    static func from(_ status: VehicleStatus, trips: [TripRecord] = []) -> MileageSnapshot {
-        var snap = MileageSnapshot()
+    static func from(_ status: VehicleStatus, trips: [TripRecord] = []) -> MileageScreenSnapshot {
+        var snap = MileageScreenSnapshot()
         let p = status.period
 
         if let odo = p?.vehOdo {

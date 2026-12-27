@@ -9,7 +9,7 @@ struct TripRecord: Identifiable {
     var avgConsumption: Double
 }
 
-struct MileageSnapshot {
+struct MileageScreenSnapshot {
     var todayKm: Double = 0.0
     var todayAvgConsumption: String = "--"
     var totalOdometerKm: Int = 31166
@@ -22,7 +22,7 @@ struct MileageSnapshot {
     ]
     var trips: [TripRecord] = []
 
-    static let mock = MileageSnapshot()
+    static let mock = MileageScreenSnapshot()
 }
 
 // MARK: - 里程与电耗页
@@ -31,7 +31,7 @@ struct MileageSnapshot {
 
 struct MileageView: View {
     @Environment(\.dismiss) private var dismiss
-    @State var snapshot: MileageSnapshot = .mock
+    @State var snapshot: MileageScreenSnapshot = .mock
     var vehicleName: String = "飞凡汽车 F7"
 
     @State private var tab: Int = 0          // 0 里程与电耗 / 1 充电统计
