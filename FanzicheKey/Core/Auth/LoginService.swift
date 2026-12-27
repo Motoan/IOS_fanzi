@@ -135,6 +135,7 @@ struct LoginService {
             Endpoints.TSP.requestSmsCode,
             body: AuthCodeReq(phone: phone, bussiness: 1)
         )
+        RLog("发码 \(Self.mask(phone)) → code=\(envelope.code) msg=\(envelope.message ?? "")")
         guard envelope.code == 200 else {
             throw LoginError.server(code: envelope.code, message: envelope.message ?? "发送验证码失败")
         }
@@ -148,6 +149,7 @@ struct LoginService {
         }
         guard code.count >= 4 else { throw LoginError.invalidCode }
 
+        RLog("登录开始 \(Self.mask(phone)) deviceId=\(deviceId())")
         let deviceId = deviceId()
         do {
             return try await capiLogin(phone: phone, code: code, deviceId: deviceId)
@@ -167,9 +169,11 @@ struct LoginService {
 
         let loginUserId = client.credentials.userId
         let vehicles = try await fetchVehicles(phone: phone, userId: loginUserId)
+        RLog("车辆列表 count=\(vehicles.count) vins=\(vehicles.map(\.vin).joined(separator: ","))")
         guard !vehicles.isEmpty else { throw LoginError.noVehicle }
 
         let swap = try await swapToken(deviceId: deviceId)
+        RLog("token/swap ok userId=\(swap.userId) tspToken=\(swap.token.prefix(12))…")
         let chosen = vehicles.first(where: { $0.isCurrent }) ?? vehicles[0]
 
         var credentials = client.credentials
@@ -203,7 +207,14 @@ struct LoginService {
                                      checked: true,
                                      tenantUid: nil,
                                      vin: nil)
-        let info: LoginInfo = try await client.requestEnvelope(Endpoints.TSP.loginBySms, body: body)
+        let info: LoginInfo
+        do {
+            info = try await client.requestEnvelope(Endpoints.TSP.loginBySms, body: body)
+        } catch {
+            RLog("TSP smsLogin 失败 → \(error.localizedDescription)")
+            throw error
+        }
+        RLog("TSP smsLogin ok userId=\(info.userId ?? "") token=\(info.accessToken?.prefix(12) ?? "nil")…")
         guard let token = info.accessToken, !token.isEmpty else {
             throw LoginError.server(code: -1, message: "短信登录失败：未返回 accessToken")
         }
@@ -286,6 +297,10 @@ struct LoginService {
         let response = try await CapiAPI(client: client)
             .quickLoginByVcodeV3(mobile: phone, brandCode: "4", data: data, timestamp: timestamp)
 
+        let errCode = response["err_resp"]?["code"]?.stringValue ?? "-"
+        let gotToken = (response["data"]?["loginData"]?["token"]?.stringValue?.isEmpty == false)
+        RLog("CAPI quickLogin → err=\(errCode) token=\(gotToken == true ? "yes" : "no") msg=\(Self.capiMessage(response, fallback: ""))")
+
         guard let loginData = response["data"]?["loginData"],
               let token = loginData["token"]?.stringValue,
               !token.isEmpty else {
@@ -333,6 +348,12 @@ struct LoginService {
     }
 
     // MARK: - 工具
+
+    /// 日志脱敏：159****8790
+    static func mask(_ phone: String) -> String {
+        guard phone.count == 11 else { return "***" }
+        return phone.prefix(3) + "****" + phone.suffix(4)
+    }
 
     private static func jsonString(_ object: [String: Any]) throws -> String {
         let data = try JSONSerialization.data(withJSONObject: object,

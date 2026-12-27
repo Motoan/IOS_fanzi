@@ -387,10 +387,13 @@ final class APIClient: @unchecked Sendable {
         do {
             outcome = try await session.data(for: request)
         } catch {
+            RLog("网络失败 \(request.httpMethod ?? "") \(request.url?.absoluteString ?? "") → \(error.localizedDescription)")
             throw APIError.transport(error)
         }
 
         if let http = outcome.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            let body = String(decoding: outcome.data.prefix(400), as: UTF8.self)
+            RLog("HTTP \(http.statusCode) \(request.url?.path ?? "") → \(body)")
             throw APIError.unacceptableStatus(http.statusCode)
         }
         return outcome.data
