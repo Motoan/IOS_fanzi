@@ -58,10 +58,15 @@ struct CaptchaSheet: View {
 }
 
 /// WKWebView 包装：内联易盾验证页 + JS 桥
+///
+/// `trigger` 每变一次就重新加载一次页面（易盾实例是一次性的），
+/// 供登录页那个“隐身”实例反复发起静默校验。
 struct CaptchaWebView: UIViewRepresentable {
     let captchaId: String
+    var trigger: Int = 0
     var onVerified: (String) -> Void
     var onMessage: (String) -> Void
+    var onChallenge: (() -> Void)? = nil
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -73,10 +78,16 @@ struct CaptchaWebView: UIViewRepresentable {
         webView.scrollView.isScrollEnabled = false
         webView.loadHTMLString(Self.html(captchaId: captchaId),
                                baseURL: URL(string: "https://capi.risingauto.com/"))
+        context.coordinator.lastTrigger = trigger
         return webView
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        guard context.coordinator.lastTrigger != trigger else { return }
+        context.coordinator.lastTrigger = trigger
+        uiView.loadHTMLString(Self.html(captchaId: captchaId),
+                              baseURL: URL(string: "https://capi.risingauto.com/"))
+    }
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
         uiView.configuration.userContentController
@@ -87,6 +98,7 @@ struct CaptchaWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKScriptMessageHandler {
         private let parent: CaptchaWebView
+        var lastTrigger = -1
 
         init(_ parent: CaptchaWebView) {
             self.parent = parent
@@ -107,7 +119,8 @@ struct CaptchaWebView: UIViewRepresentable {
             case "ready":
                 RLog("易盾滑块已就绪")
             case "challenge":
-                RLog("易盾滑块需要拖动")
+                RLog("易盾需要人工拖动")
+                parent.onChallenge?()
             default:
                 break
             }

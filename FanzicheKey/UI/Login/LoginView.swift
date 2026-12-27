@@ -45,11 +45,30 @@ struct LoginView: View {
             }
         }
         .onTapGesture { focus = nil }
+        .background(hiddenCaptcha)
         .sheet(isPresented: $session.showCaptcha) {
             CaptchaSheet(captchaId: LoginService.neteaseCaptchaId) { validate in
                 Task { await session.sendCode(validate: validate) }
             }
         }
+    }
+
+    /// 隐身易盾实例：正常风控直接静默通过，只有挑战才弹滑块
+    private var hiddenCaptcha: some View {
+        CaptchaWebView(captchaId: LoginService.neteaseCaptchaId,
+                       trigger: session.captchaTrigger,
+                       onVerified: { validate in
+                           Task { await session.sendCode(validate: validate) }
+                       },
+                       onMessage: { message in
+                           session.captchaFailed(message)
+                       },
+                       onChallenge: {
+                           session.captchaNeedsInteraction()
+                       })
+            .frame(width: 300, height: 160)
+            .opacity(0.01)
+            .allowsHitTesting(false)
     }
 
     // MARK: 头部

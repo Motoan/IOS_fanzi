@@ -33,6 +33,8 @@ final class AppSession: ObservableObject {
     @Published var cooldown = 0
     /// 是否正在展示易盾滑块
     @Published var showCaptcha = false
+    /// 自增触发隐藏的易盾实例重新校验
+    @Published var captchaTrigger = 0
 
     private let login = LoginService()
     private var cooldownTask: Task<Void, Never>?
@@ -88,7 +90,7 @@ final class AppSession: ObservableObject {
 
     // MARK: 发码 / 登录
 
-    /// 点“获取验证码”：先弹滑块，校验通过后再发码（服务端只认 UAIS 发码池）
+    /// 点“获取验证码”：先跑静默易盾（多数情况直接过），只有要求人工时弹滑块
     func requestCode() {
         guard cooldown == 0, !isSendingCode, !isLoggingIn else { return }
         guard phone.count == 11, phone.allSatisfy({ $0.isNumber }) else {
@@ -96,15 +98,32 @@ final class AppSession: ObservableObject {
             return
         }
         errorText = nil
+        isSendingCode = true
+        captchaTrigger += 1
+
+        // 兜底：静默校验 6 秒没结果（或页面没加载出来）就把滑块亮出来让用户手动拖
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard let self else { return }
+            if self.isSendingCode && !self.showCaptcha {
+                RLog("静默校验超时，改为手动滑块")
+                self.showCaptcha = true
+            }
+        }
+    }
+
+    /// 易盾要求人工拖动时才把滑块页露出来
+    func captchaNeedsInteraction() {
+        guard isSendingCode, !showCaptcha else { return }
+        RLog("易盾要求人工校验，展示滑块")
         showCaptcha = true
     }
 
     /// 滑块回调：validate → CAPI graphicVerificationV2 发码
     func sendCode(validate: String) async {
         showCaptcha = false
-        guard !isSendingCode else { return }
+        guard isSendingCode else { return }
         errorText = nil
-        isSendingCode = true
         defer { isSendingCode = false }
         do {
             try await login.sendCode(phone: phone, validate: validate)
@@ -114,6 +133,13 @@ final class AppSession: ObservableObject {
             errorText = error.localizedDescription
             RLog("发码失败: \(error.localizedDescription)")
         }
+    }
+
+    /// 滑块页自身报错：结束“发送中”状态并提示
+    func captchaFailed(_ message: String) {
+        errorText = message
+        isSendingCode = false
+        showCaptcha = false
     }
 
     private static func mask(_ phone: String) -> String {
