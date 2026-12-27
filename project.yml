@@ -1,0 +1,41 @@
+# XcodeGen 工程描述
+# 原因：本机用 Xcode 16 格式（objectVersion 77 + FileSystemSynchronizedRootGroup）建的工程，
+# 而 GitHub 免费账户只能用 macos-13（Intel / Xcode 15），读不了新格式。
+# 由 CI 用 xcodegen 现场生成兼容 Xcode 15 的工程，源文件按目录自动纳入，无需逐个登记。
+
+name: FanzicheKey
+
+options:
+  bundleIdPrefix: com.fanzi
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGNING_REQUIRED: NO
+    CODE_SIGN_IDENTITY: ""
+
+targets:
+  FanzicheKey:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: FanzicheKey
+        excludes:
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.fanzi.fanzichekey
+        PRODUCT_NAME: FanzicheKey
+        MARKETING_VERSION: "1.6.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: FanzicheKey/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        ENABLE_BITCODE: NO

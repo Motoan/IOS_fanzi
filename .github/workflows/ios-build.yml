@@ -19,9 +19,11 @@ concurrency:
 
 jobs:
   build:
-    # macos-15 公共池排队严重（连续两次 15 分钟被清出队列），
-    # macos-14 容量更大且自带 Xcode 16，能读 objectVersion 77 的工程
-    runs-on: macos-14
+    # macos-14 / macos-15 在免费账户下会被解析成 arm64 配置并直接拒绝
+    # （annotation: The configuration 'macos-14-arm64-us-default' is not supported），
+    # 唯一可用的免费 Intel 池是 macos-13（Xcode 15）。
+    # 它读不了 Xcode 16 的 objectVersion 77 工程，所以现场用 xcodegen 生成工程。
+    runs-on: macos-13
     timeout-minutes: 40
 
     steps:
@@ -30,7 +32,17 @@ jobs:
       - name: Show toolchain
         run: |
           xcodebuild -version
-          xcrun simctl list devices available | head -20
+          swift --version
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: |
+          xcodegen generate --spec project.yml
+          ls -la
 
       - name: Build for device (unsigned)
         run: |
@@ -67,14 +79,15 @@ jobs:
             -scheme FanzicheKey \
             -configuration Debug \
             -sdk iphonesimulator \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build_sim \
             CODE_SIGNING_ALLOWED=NO \
             build 2>&1 | tee build_sim.log | tail -30
 
       - name: Boot simulator and screenshot
+        continue-on-error: true
         run: |
-          DEV=$(xcrun simctl list devices available | grep -m1 "iPhone 16 (" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          DEV=$(xcrun simctl list devices available | grep -m1 "iPhone" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
           echo "device=$DEV"
           xcrun simctl boot "$DEV" || true
           sleep 15
