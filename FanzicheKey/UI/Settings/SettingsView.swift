@@ -64,6 +64,7 @@ struct SettingsView: View {
             vipCard
             GroupLabel(text: "钥匙与服务")
             keyServicesCard
+            wakeWidgetCard
             moreSection
         }
         .task { await loadLicense() }
@@ -121,6 +122,34 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: 自动唤醒 / 桌面小组件（安卓实机设置页底部两项）
+
+    private var wakeWidgetCard: some View {
+        CardBox(padding: 16) {
+            VStack(spacing: 0) {
+                SettingRow(symbol: "sunrise", symbolTint: Light.warn,
+                           title: "进入 App 自动唤醒车辆",
+                           subtitle: "开启后打开或切回 App 时自动唤醒休眠车辆拉取最新车况；关闭则仅下拉刷新时唤醒") {
+                    Toggle("", isOn: $autoWake)
+                        .labelsHidden()
+                        .tint(Light.green)
+                }
+                HairLine()
+                SettingRow(symbol: "square.grid.2x2", symbolTint: Light.title,
+                           title: "桌面小组件定时刷新",
+                           subtitle: "4×2 桌面小组件自动跟随当前皮肤，夜间 0:00–7:00 非充电时静默省电") {
+                    Menu(widgetRefresh) {
+                        ForEach(["关闭", "15分", "30分", "60分"], id: \.self) { option in
+                            Button(option) { widgetRefresh = option }
+                        }
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(Light.blue)
+                }
+            }
+        }
+    }
+
     // MARK: 偏好设置
 
     @AppStorage("autoWakeOnLaunch") private var autoWake = true
@@ -135,36 +164,10 @@ struct SettingsView: View {
     private var preferenceCard: some View {
         CardBox(padding: 16) {
             VStack(spacing: 0) {
-                SettingRow(symbol: "car.2.fill", symbolTint: Light.blue,
-                           title: "当前车辆",
-                           subtitle: "账号下共 \(session.vehicles.count) 辆 · 点击切换") {
-                    Button(session.currentVehicle?.displayName ?? "未绑定") {
-                        showVehiclePicker = true
-                    }
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(Light.blue)
-                }
-                HairLine()
-                SettingRow(symbol: "sunrise", symbolTint: Light.warn,
-                           title: "进入 App 自动唤醒车辆",
-                           subtitle: "开启后打开或切回 App 时自动唤醒休眠车辆拉取最新车况") {
-                    Toggle("", isOn: $autoWake)
-                        .labelsHidden()
-                        .tint(Light.green)
-                }
-                HairLine()
                 SettingRow(symbol: "map", symbolTint: Light.blue,
                            title: "导航地图应用",
                            subtitle: "车辆位置页「步行寻车 / 驾车前往」使用的默认地图") {
                     Button(mapApp) { cycleMapApp() }
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(Light.blue)
-                }
-                HairLine()
-                SettingRow(symbol: "square.grid.2x2", symbolTint: Light.title,
-                           title: "桌面小组件定时刷新",
-                           subtitle: "4×2 小组件自动跟随当前皮肤，夜间非充电时静默省电") {
-                    Button(widgetRefresh) { cycleWidgetRefresh() }
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(Light.blue)
                 }
