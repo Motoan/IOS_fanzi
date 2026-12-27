@@ -45,6 +45,11 @@ struct LoginView: View {
             }
         }
         .onTapGesture { focus = nil }
+        .sheet(isPresented: $session.showCaptcha) {
+            CaptchaSheet(captchaId: LoginService.neteaseCaptchaId) { validate in
+                Task { await session.sendCode(validate: validate) }
+            }
+        }
     }
 
     // MARK: 头部
@@ -102,7 +107,7 @@ struct LoginView: View {
                         .foregroundColor(Light.title)
 
                     Button {
-                        Task { await session.sendCode() }
+                        session.requestCode()
                     } label: {
                         Text(sendTitle)
                             .font(.system(size: 13, weight: .medium))

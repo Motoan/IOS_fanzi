@@ -121,23 +121,37 @@ struct LoginService {
         UserDefaults.standard.removeObject(forKey: Key.session)
     }
 
-    // MARK: 1. 发短信验证码（TSP 通道，无需网易滑块）
+    // MARK: 1. 发短信验证码（CAPI + 网易易盾滑块，与 Android 端同一条链路）
 
-    func sendCode(phone: String) async throws {
+    /// 对齐 CapiGetVCodePayload.DEFAULT_NETEASE_CAPTCHA_ID
+    static let neteaseCaptchaId = "bac27f5655674a3ebf31d61ad02a2a3a"
+
+    /// validate 由登录页内嵌的易盾滑块 WebView 回调（window.webkit.messageHandlers）
+    func sendCode(phone: String, validate: String) async throws {
         guard phone.count == 11, phone.allSatisfy({ $0.isNumber }) else {
             throw LoginError.invalidPhone
+        }
+        guard !validate.isEmpty else {
+            throw LoginError.server(code: -1, message: "滑块校验未完成，请重新验证")
         }
         var credentials = client.credentials
         credentials.deviceId = deviceId()
         client.credentials = credentials
-        // AuthCodeReq.bussiness 默认 1（极氪/飞凡短信登录业务线），服务端缺省会报 140101
-        let envelope: BaseResponse<JSONValue> = try await client.request(
-            Endpoints.TSP.requestSmsCode,
-            body: AuthCodeReq(phone: phone, bussiness: 1)
-        )
-        RLog("发码 \(Self.mask(phone)) → code=\(envelope.code) msg=\(envelope.message ?? "")")
-        guard envelope.code == 200 else {
-            throw LoginError.server(code: envelope.code, message: envelope.message ?? "发送验证码失败")
+
+        let timestamp = String(Int64(Date().timeIntervalSince1970 * 1000))
+        let payload: [String: Any] = [
+            "captchaId": Self.neteaseCaptchaId,
+            "mobilePhone": try PhoneCipher.encrypt(phone),
+            "NECaptchaValidate": validate
+        ]
+        let data = try Self.jsonString(payload)
+        let response = try await CapiAPI(client: client)
+            .graphicVerificationV2(mobile: phone, brandCode: "4", data: data, timestamp: timestamp)
+
+        let sent = response["data"]?["send"]?.stringValue
+        RLog("发码(CAPI) \(Self.mask(phone)) → send=\(sent ?? "nil") \(Self.capiMessage(response, fallback: ""))")
+        guard sent == "true" else {
+            throw LoginError.capi(message: Self.capiMessage(response, fallback: "发送验证码失败"))
         }
     }
 
@@ -154,10 +168,9 @@ struct LoginService {
         do {
             return try await capiLogin(phone: phone, code: code, deviceId: deviceId)
         } catch {
-            // TSP 发码池与 UAIS 若不同源，CAPI 会报验证码无效；此时退回 TSP 自己的短信登录
-            // （car/account/smsLogin，checked=true 即通过协议校验，服务端不再要求 policyCode）
-            RLog("CAPI 登录失败，转 TSP 通道: \(error.localizedDescription)")
-            return try await tspLogin(phone: phone, code: code, deviceId: deviceId)
+            // 短信码只对 UAIS（CAPI）有效：TSP 发码池与 UAIS 不同源，退回 TSP smsLogin 只会再报 400
+            RLog("登录失败: \(error.localizedDescription)")
+            throw error
         }
     }
 
@@ -187,68 +200,6 @@ struct LoginService {
                                    deviceId: deviceId,
                                    capiToken: capiToken,
                                    tspToken: swap.token,
-                                   vin: chosen.vin,
-                                   vehicles: vehicles,
-                                   savedAt: Date())
-        save(session)
-        return session
-    }
-
-    /// 备用通道：TSP 短信登录直接拿 accessToken，车辆列表走 TSP currentVehicle
-    private func tspLogin(phone: String, code: String, deviceId: String) async throws -> LoginSession {
-        var credentials = client.credentials
-        credentials.deviceId = deviceId
-        client.credentials = credentials
-
-        let body = SecurityVerifyReq(phone: phone,
-                                     smsCode: code,
-                                     loginPath: 1,
-                                     policyCodeList: [],
-                                     checked: true,
-                                     tenantUid: nil,
-                                     vin: nil)
-        let info: LoginInfo
-        do {
-            info = try await client.requestEnvelope(Endpoints.TSP.loginBySms, body: body)
-        } catch {
-            RLog("TSP smsLogin 失败 → \(error.localizedDescription)")
-            throw error
-        }
-        RLog("TSP smsLogin ok userId=\(info.userId ?? "") token=\(info.accessToken?.prefix(12) ?? "nil")…")
-        guard let token = info.accessToken, !token.isEmpty else {
-            throw LoginError.server(code: -1, message: "短信登录失败：未返回 accessToken")
-        }
-
-        credentials = client.credentials
-        credentials.tspToken = token
-        credentials.userId = info.userId ?? ""
-        credentials.tenantCode = info.tenantCode ?? "R_Tenant"
-        client.credentials = credentials
-
-        let list: [VehicleInfo] = try await TspAPI(client: client).getCurrentVehicles()
-        let vehicles: [LoginVehicle] = list.compactMap { item in
-            guard let vin = item.vin, !vin.isEmpty else { return nil }
-            return LoginVehicle(vin: vin,
-                                licensePlate: item.licensePlate,
-                                saleModelName: item.saleModelName,
-                                paintColor: item.paintColor,
-                                modelId: item.modelId,
-                                paintColorCode: item.paintColorCode,
-                                roleName: item.roleName,
-                                isCurrent: item.currentVehicleFlag ?? false)
-        }
-        guard let chosen = vehicles.first(where: { $0.isCurrent }) ?? vehicles.first else {
-            throw LoginError.noVehicle
-        }
-
-        credentials.vin = chosen.vin
-        client.credentials = credentials
-
-        let session = LoginSession(phone: phone,
-                                   userId: info.userId ?? "",
-                                   deviceId: deviceId,
-                                   capiToken: "",
-                                   tspToken: token,
                                    vin: chosen.vin,
                                    vehicles: vehicles,
                                    savedAt: Date())

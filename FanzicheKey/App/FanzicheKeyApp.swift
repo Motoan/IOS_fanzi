@@ -31,6 +31,8 @@ final class AppSession: ObservableObject {
     @Published var errorText: String?
     /// 验证码重发倒计时（秒）
     @Published var cooldown = 0
+    /// 是否正在展示易盾滑块
+    @Published var showCaptcha = false
 
     private let login = LoginService()
     private var cooldownTask: Task<Void, Never>?
@@ -86,19 +88,37 @@ final class AppSession: ObservableObject {
 
     // MARK: 发码 / 登录
 
-    func sendCode() async {
+    /// 点“获取验证码”：先弹滑块，校验通过后再发码（服务端只认 UAIS 发码池）
+    func requestCode() {
         guard cooldown == 0, !isSendingCode, !isLoggingIn else { return }
+        guard phone.count == 11, phone.allSatisfy({ $0.isNumber }) else {
+            errorText = "请输入正确的 11 位手机号"
+            return
+        }
+        errorText = nil
+        showCaptcha = true
+    }
+
+    /// 滑块回调：validate → CAPI graphicVerificationV2 发码
+    func sendCode(validate: String) async {
+        showCaptcha = false
+        guard !isSendingCode else { return }
         errorText = nil
         isSendingCode = true
         defer { isSendingCode = false }
         do {
-            try await login.sendCode(phone: phone)
-            RLog("验证码已发送 \(phone)")
+            try await login.sendCode(phone: phone, validate: validate)
+            RLog("验证码已发送 \(Self.mask(phone))")
             startCooldown(60)
         } catch {
             errorText = error.localizedDescription
             RLog("发码失败: \(error.localizedDescription)")
         }
+    }
+
+    private static func mask(_ phone: String) -> String {
+        guard phone.count == 11 else { return "***" }
+        return phone.prefix(3) + "****" + phone.suffix(4)
     }
 
     func loginWithCode() async {
