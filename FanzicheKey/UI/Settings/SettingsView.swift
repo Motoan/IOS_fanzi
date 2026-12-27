@@ -91,6 +91,7 @@ struct SettingsView: View {
     @State private var license: LicenseStatus?
     @State private var showVehiclePicker = false
     @State private var showTokenImport = false
+    @State private var licenseLoaded = false
 
     private var preferenceCard: some View {
         CardBox(padding: 16) {
@@ -145,7 +146,8 @@ struct SettingsView: View {
     }
 
     private func loadLicense() async {
-        guard let vin = session.currentVin else { return }
+        guard !licenseLoaded, let vin = session.currentVin else { return }
+        licenseLoaded = true
         let body = LicenseReportRequest(phone: session.userPhone,
                                         vin: vin,
                                         vehicleName: session.currentVehicle?.displayName,

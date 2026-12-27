@@ -90,6 +90,8 @@ final class AppSession: ObservableObject {
 
     func refreshStatus(silent: Bool = false, retry: Bool = true) async {
         guard let vin = currentVin, !vin.isEmpty else { return }
+        // 3 秒防抖：视图重建导致的重复 .task 不会把接口刷爆
+        if !silent, let last = lastRefresh, Date().timeIntervalSince(last) < 3 { return }
         do {
             let status = try await vehicleService.status(vin: vin)
             snapshot = HomeSnapshot(status: status)
@@ -133,14 +135,35 @@ final class AppSession: ObservableObject {
     /// 把最新车况写进共享域，供 4×2 小组件展示
     private func syncWidget() {
         let defaults = UserDefaults(suiteName: "group.com.fanzi.fanzichekey") ?? .standard
-        defaults.set(snapshot.batteryPercent, forKey: "widget.soc")
-        defaults.set(snapshot.rangeKm, forKey: "widget.range")
-        defaults.set(snapshot.lockStateText == "已锁", forKey: "widget.locked")
-        defaults.set(snapshot.onlineText == "在线", forKey: "widget.online")
-        defaults.set(vehicleAssetName, forKey: "widget.carAsset")
-        defaults.set(UserDefaults.standard.string(forKey: "appearanceTheme") ?? "氛围光",
-                     forKey: "widget.skin")
-        WidgetCenter.shared.reloadAllTimelines()
+        // 只在值变化时写 UserDefaults：否则每次轮询都触发 @AppStorage 失效，
+        // 进而让携带 .task 的视图反复重启（实测会把车况/上报接口刷成每秒一次）
+        var changed = false
+        func put(_ value: Any, _ key: String) {
+            let old = defaults.object(forKey: key)
+            let same: Bool
+            if let oldInt = old as? Int, let newInt = value as? Int {
+                same = oldInt == newInt
+            } else if let oldBool = old as? Bool, let newBool = value as? Bool {
+                same = oldBool == newBool
+            } else if let oldString = old as? String, let newString = value as? String {
+                same = oldString == newString
+            } else {
+                same = false
+            }
+            if !same {
+                defaults.set(value, forKey: key)
+                changed = true
+            }
+        }
+        put(snapshot.batteryPercent, "widget.soc")
+        put(snapshot.rangeKm, "widget.range")
+        put(snapshot.lockStateText == "已锁", "widget.locked")
+        put(snapshot.onlineText == "在线", "widget.online")
+        put(vehicleAssetName, "widget.carAsset")
+        put(UserDefaults.standard.string(forKey: "appearanceTheme") ?? "氛围光", "widget.skin")
+        if changed {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 
     /// 小组件与外部唤起：fanziche://lock | unlock | seek | trunk | refresh
