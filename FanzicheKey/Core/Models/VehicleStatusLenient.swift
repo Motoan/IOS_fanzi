@@ -4,11 +4,6 @@
 import Foundation
 
 extension JSONValue {
-    subscript(key: String) -> JSONValue? {
-        if case .object(let dict) = self { return dict[key] }
-        return nil
-    }
-
     /// number / "123" / bool 都能转成 Double
     var lenientDouble: Double? {
         switch self {
