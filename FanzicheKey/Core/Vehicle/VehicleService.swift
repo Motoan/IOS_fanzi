@@ -124,17 +124,13 @@ struct VehicleService: Sendable {
                 throw APIError.business(code: envelopeCode,
                                         message: json["message"]?.lenientString)
             }
-            let result: CommandResultResponse
-            do {
-                let data = try JSONEncoder().encode(json["data"] ?? .null)
-                result = try JSONDecoder().decode(CommandResultResponse.self, from: data)
-            } catch {
-                throw APIError.decoding(error)
-            }
-
-            let content = result.status.controlResult
-            let state = content?.state
-            let message = content?.message ?? content?.extendMessage ?? ""
+            // data.status.controlResult 里 eventId 是数字、unionStates/result/mid 为 null，
+            // 严格 Codable 会 typeMismatch，这里统一走 JSONValue 宽松取值。
+            let status = json["data"]?["status"]
+            let content = status?["controlResult"]
+            let state = content?["state"]?.lenientInt
+            let message = content?["message"]?.lenientString
+                ?? content?["extendMessage"]?.lenientString ?? ""
             if !message.isEmpty { lastMessage = message }
 
             if attempt <= 3 || state == 0 {
@@ -145,7 +141,7 @@ struct VehicleService: Sendable {
                 return message.isEmpty ? "\(name)成功" : message
             }
             if let state, state != 0, !message.isEmpty {
-                let offline = (result.status.isOnline?.state ?? 1) == 0
+                let offline = (status?["isOnline"]?["state"]?.lenientInt ?? 1) == 0
                 throw VehicleError.failed(message, vehicleOffline: offline)
             }
         }
