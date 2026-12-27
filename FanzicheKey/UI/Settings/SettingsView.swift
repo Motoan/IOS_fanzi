@@ -39,7 +39,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var session: AppSession
 
-    @AppStorage("appearanceTheme") private var themeRaw: String = AppearanceTheme.ambient.rawValue
+    @AppStorage("appearanceTheme") private var themeRaw: String = AppearanceTheme.pure.rawValue
     @AppStorage("carColorMode") private var carColorMode: String = "自动跟随车辆颜色"
     @AppStorage("keepAliveNotification") private var keepAlive: Bool = false
 
@@ -57,19 +57,14 @@ struct SettingsView: View {
             onTrailingTap: { refreshTick += 1 },
             onBack: { dismiss() }
         ) {
-            // 分组顺序对齐 ANDROID_1.6.2_UI_HIERARCHY.md §5.6.1：
-            // 外观主题 → 车模车身色 → 车主卡 → 钥匙与服务 → 车辆与偏好 → 车控与增值 → 诊断
+            // 与安卓实机设置页同构（§5.6.1）：外观主题 → 车模车身色 → 车主卡 → 钥匙与服务。
+            // iOS 多出的偏好/服务/诊断收进「更多设置」，默认收起，避免设置页比安卓多一大截。
             appearanceCard
             carColorCard
             vipCard
             GroupLabel(text: "钥匙与服务")
             keyServicesCard
-            GroupLabel(text: "车辆与偏好")
-            preferenceCard
-            GroupLabel(text: "车控与增值")
-            servicesCard
-            GroupLabel(text: "诊断")
-            diagCard
+            moreSection
         }
         .task { await loadLicense() }
         .confirmationDialog("切换车辆", isPresented: $showVehiclePicker, titleVisibility: .hidden) {
@@ -82,6 +77,47 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showTokenImport) {
             DebugTokenSheet().environmentObject(session)
+        }
+    }
+
+    // MARK: 更多设置（安卓设置页没有的 iOS 扩展项，默认收起）
+
+    @State private var showAdvanced = false
+
+    private var moreSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { showAdvanced.toggle() }
+            } label: {
+                HStack {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 17))
+                        .foregroundColor(Light.caption)
+                        .frame(width: 26)
+                    Text("更多设置")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(Light.title)
+                    Spacer()
+                    Image(systemName: showAdvanced ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(Light.caption)
+                }
+                .padding(.horizontal, 16)
+                .frame(height: 56)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Light.card)
+                )
+            }
+            .buttonStyle(.plain)
+
+            if showAdvanced {
+                GroupLabel(text: "车辆与偏好")
+                preferenceCard
+                GroupLabel(text: "车控与增值")
+                servicesCard
+                GroupLabel(text: "诊断")
+                diagCard
+            }
         }
     }
 
@@ -478,8 +514,20 @@ struct SettingsView: View {
             }
             .padding(.top, 18)
 
-            HStack {
+            HStack(spacing: 10) {
                 Spacer()
+                Button {
+                    showVehiclePicker = true
+                } label: {
+                    Text("切换车辆")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(Color(hex: 0x2A2010))
+                        .padding(.horizontal, 16)
+                        .frame(height: 40)
+                        .background(Capsule().fill(Color.white.opacity(0.86)))
+                }
+                .buttonStyle(.plain)
+
                 Button {
                     refreshTick += 1
                 } label: {

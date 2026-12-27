@@ -4,12 +4,14 @@ import WidgetKit
 @main
 struct FanzicheKeyApp: App {
     @StateObject private var session = AppSession()
+    /// 皮肤决定状态栏明暗：纯净白 → 浅色，氛围光 / 石墨黑 → 深色
+    @AppStorage("appearanceTheme") private var themeRaw = "纯净白"
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(session)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(themeRaw == "纯净白" ? .light : .dark)
                 .onOpenURL { url in
                     session.handle(url: url)
                 }

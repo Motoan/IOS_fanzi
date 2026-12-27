@@ -104,8 +104,8 @@ struct HomeDashboardView: View {
     var onOpenSmartTravel: () -> Void = {}
     var onOpenLocation: () -> Void = {}
 
-    /// 折叠态只显示 4 项快捷控车（安卓默认），展开显示全部
-    @State private var showAllQuick = false
+    /// 实机默认展开 8 项（安卓 dump 实测：锁车/车窗/尾门/寻车 + 解锁/后除霜/座椅/无感已开）
+    @State private var showAllQuick = true
     @State private var showHealth = false
     @State private var showSeat = false
     @State private var showRename = false
@@ -113,8 +113,6 @@ struct HomeDashboardView: View {
     @State private var confirmText: String?
     @State private var pendingDeparture: DeparturePreset?
     @State private var acTemp: Int = 26
-    @State private var acOn: Bool = false
-    @State private var defrostOn: Bool = false
 
     @AppStorage("vehicleNickname") private var savedNickname = ""
     @State private var vehicleName = "飞凡汽车 F7"
@@ -141,34 +139,25 @@ struct HomeDashboardView: View {
                     vehicleModel
                         .padding(.top, 6)
 
-                    vehicleClockLine
-                        .padding(.top, 2)
-
                     quickControlHeader
-                        .padding(.top, 26)
+                        .padding(.top, 22)
 
                     quickControlGrid
                         .padding(.top, 18)
 
                     collapseToggle
-                        .padding(.top, 12)
+                        .padding(.top, 10)
 
-                    airConditioningCard
+                    cardsSection
                         .padding(.top, Theme.Spacing.cardGap)
 
                     locationCard
                         .padding(.top, Theme.Spacing.cardGap)
 
-                    mileageCard
-                        .padding(.top, Theme.Spacing.cardGap)
-
-                    healthSummaryCard
-                        .padding(.top, Theme.Spacing.cardGap)
-
                     departureRow
                         .padding(.top, Theme.Spacing.cardGap)
 
-                    smartTravelCard
+                    quickLinksRow
                         .padding(.top, Theme.Spacing.cardGap)
 
                     batteryHealthCard
@@ -180,12 +169,8 @@ struct HomeDashboardView: View {
         }
         .onAppear {
             acTemp = snapshot.acSetTempC
-            acOn = snapshot.acOn
-            defrostOn = snapshot.rearDefrostOn
         }
         .onChange(of: snapshot.acSetTempC) { acTemp = $0 }
-        .onChange(of: snapshot.acOn) { acOn = $0 }
-        .onChange(of: snapshot.rearDefrostOn) { defrostOn = $0 }
         .sheet(isPresented: $showHealth) {
             VehicleHealthSheet(snapshot: health)
                 .presentationDetents([.medium, .large])
@@ -367,14 +352,7 @@ struct HomeDashboardView: View {
         .buttonStyle(.plain)
     }
 
-    private var vehicleClockLine: some View {
-        Text("\(snapshot.passiveEntryHint) · 点击车辆查看电池与能耗")
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.Palette.textOnDark.opacity(0.68))
-            .frame(maxWidth: .infinity, alignment: .center)
-    }
-
-    // MARK: 快捷控车（4 项 + 展开或收起）
+    // MARK: 快捷控车（8 项 + 收起/展开）
 
     private var quickControlHeader: some View {
         HStack(spacing: 0) {
@@ -448,14 +426,11 @@ struct HomeDashboardView: View {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) { showAllQuick.toggle() }
         } label: {
-            HStack(spacing: 5) {
-                Text(showAllQuick ? "收起" : "展开或收起")
-                    .font(.system(size: 12, weight: .medium))
-                Image(systemName: showAllQuick ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .foregroundStyle(Theme.Palette.textOnDark.opacity(0.7))
-            .frame(maxWidth: .infinity)
+            Image(systemName: showAllQuick ? "chevron.up" : "chevron.down")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.Palette.textOnDark.opacity(0.55))
+                .frame(maxWidth: .infinity)
+                .frame(height: 20)
         }
         .buttonStyle(.plain)
     }
@@ -479,55 +454,17 @@ struct HomeDashboardView: View {
                 }
             }
 
-            Text(String(format: "车内 %.1f°C ｜ 目标 %ld° · %@",
-                        snapshot.cabinTempC, acTemp, acOn ? "已开启" : "已关闭"))
+            Text(String(format: "车内 %.1f°", snapshot.cabinTempC))
                 .font(Theme.Fonts.cardBody)
                 .foregroundStyle(Theme.Palette.textSecondary)
                 .padding(.top, 6)
 
-            HStack(spacing: 10) {
-                Button {
-                    defrostOn.toggle()
-                    onCommand(.rearWindowHeat(turnOn: defrostOn))
-                } label: {
-                    Text("除霜")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(defrostOn ? .white : Theme.Palette.textPrimary)
-                        .padding(.horizontal, 14)
-                        .frame(height: 34)
-                        .background(
-                            Capsule().fill(defrostOn ? Theme.Palette.accentGreen : Theme.Palette.stepperFill)
-                        )
-                }
-                .buttonStyle(.plain)
+            Spacer(minLength: 14)
 
-                Button {
-                    acOn.toggle()
-                    onCommand(.acSwitch(turnOn: acOn))
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "power")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("空调")
-                            .font(.system(size: 13, weight: .medium))
-                    }
-                    .foregroundStyle(acOn ? .white : Theme.Palette.textPrimary)
-                    .padding(.horizontal, 12)
-                    .frame(height: 34)
-                    .background(
-                        Capsule().fill(acOn ? Theme.Palette.accentGreen : Theme.Palette.stepperFill)
-                    )
-                }
-                .buttonStyle(.plain)
-
-                Spacer(minLength: 0)
-
-                temperatureStepper
-                    .frame(width: 132)
-            }
-            .padding(.top, 14)
+            temperatureStepper
         }
         .padding(16)
+        .frame(height: 196, alignment: .top)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                 .fill(Theme.Palette.cardFill)
@@ -592,45 +529,49 @@ struct HomeDashboardView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: 里程卡（今日 / 总里程）
+    // MARK: 空调 + 座椅 / 车况 双列小卡（实机布局）
 
-    private var mileageCard: some View {
-        Button(action: onOpenMileage) {
-            HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("今日里程")
-                        .font(Theme.Fonts.cardBody)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                    Text(String(format: "%.1f km", snapshot.todayTripKm))
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+    private var cardsSection: some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.cardGap) {
+            airConditioningCard
+                .frame(maxWidth: .infinity)
 
-                Rectangle()
-                    .fill(Theme.Palette.separator)
-                    .frame(width: 1, height: 34)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("总里程")
-                        .font(Theme.Fonts.cardBody)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                    Text("\(formattedMileage) km")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                }
-                .padding(.leading, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.Palette.textSecondary.opacity(0.7))
+            VStack(spacing: Theme.Spacing.cardGap) {
+                seatComfortCard
+                healthSmallCard
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var seatComfortCard: some View {
+        Button {
+            showSeat = true
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(Theme.Palette.stepperFill)
+                        .frame(width: 36, height: 36)
+                    Image(systemName: "carseat.left")
+                        .font(.system(size: 16, weight: .regular))
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("座椅舒适")
+                        .font(Theme.Fonts.cardTitle)
+                        .foregroundStyle(Theme.Palette.textPrimary)
+                    Text("加热/通风")
+                        .font(Theme.Fonts.cardBody)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 92)
             .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                    .fill(Color.white)
+                RoundedRectangle(cornerRadius: Theme.Radius.smallCard, style: .continuous)
+                    .fill(Theme.Palette.cardFillAlt)
             )
         }
         .buttonStyle(.plain)
@@ -642,9 +583,9 @@ struct HomeDashboardView: View {
         return f.string(from: NSNumber(value: snapshot.totalMileageKm)) ?? "\(snapshot.totalMileageKm)"
     }
 
-    // MARK: 车况摘要卡（底部工作表入口）
+    // MARK: 车况小卡（点击弹底部工作表）
 
-    private var healthSummaryCard: some View {
+    private var healthSmallCard: some View {
         Button {
             showHealth = true
         } label: {
@@ -658,7 +599,7 @@ struct HomeDashboardView: View {
                         .foregroundStyle(Theme.Palette.accentGreen)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("整车车况 · 状态正常")
+                    Text("车况正常")
                         .font(Theme.Fonts.cardTitle)
                         .foregroundStyle(Theme.Palette.textPrimary)
                     Text(String(format: "%.1f bar · %@",
@@ -667,16 +608,13 @@ struct HomeDashboardView: View {
                         .font(Theme.Fonts.cardBody)
                         .foregroundStyle(Theme.Palette.textSecondary)
                 }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.Palette.textSecondary.opacity(0.7))
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 16)
+            .padding(.horizontal, 14)
+            .frame(height: 92)
             .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                    .fill(Color.white)
+                RoundedRectangle(cornerRadius: Theme.Radius.smallCard, style: .continuous)
+                    .fill(Theme.Palette.cardFillAlt)
             )
         }
         .buttonStyle(.plain)
@@ -693,15 +631,12 @@ struct HomeDashboardView: View {
 
     private func departureCard(_ preset: DeparturePreset) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("\(preset.kind.rawValue)一键备车")
+            Text(preset.kind.rawValue)
                 .font(Theme.Fonts.cardTitle)
                 .foregroundStyle(Theme.Palette.textPrimary)
             Text(preset.detailText)
                 .font(Theme.Fonts.cardBody)
                 .foregroundStyle(Theme.Palette.textSecondary)
-            Text("长按编辑")
-                .font(.system(size: 10.5))
-                .foregroundStyle(Theme.Palette.textSecondary.opacity(0.7))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
@@ -718,38 +653,26 @@ struct HomeDashboardView: View {
         }
     }
 
-    // MARK: 智慧出行 · 定时备车
+    // MARK: 里程统计 / 智慧出行（实机为两枚并排纯文字卡）
 
-    private var smartTravelCard: some View {
-        Button(action: onOpenSmartTravel) {
-            HStack(spacing: 12) {
-                ZStack {
-                    Circle()
-                        .fill(Theme.Palette.stepperFill)
-                        .frame(width: 36, height: 36)
-                    Image(systemName: "calendar.badge.clock")
-                        .font(.system(size: 16, weight: .regular))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("智慧出行 · 定时备车")
-                        .font(Theme.Fonts.cardTitle)
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                    Text("配置上下班自动备车计划")
-                        .font(Theme.Fonts.cardBody)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.Palette.textSecondary.opacity(0.7))
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 16)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                    .fill(Color.white)
-            )
+    private var quickLinksRow: some View {
+        HStack(spacing: Theme.Spacing.cardGap) {
+            plainLink(title: "里程统计", action: onOpenMileage)
+            plainLink(title: "智慧出行", action: onOpenSmartTravel)
+        }
+    }
+
+    private func plainLink(title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Theme.Palette.textPrimary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 56)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.white)
+                )
         }
         .buttonStyle(.plain)
     }

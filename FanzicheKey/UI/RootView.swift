@@ -4,7 +4,8 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var session: AppSession
     /// 外观主题变化时重建视图树，让三套皮肤立刻生效
-    @AppStorage("appearanceTheme") private var themeRaw = "氛围光"
+    /// 默认「纯净白」——对齐安卓实机默认皮肤（浅色渐变 + 白色卡片）
+    @AppStorage("appearanceTheme") private var themeRaw = "纯净白"
 
     var body: some View {
         Group {
