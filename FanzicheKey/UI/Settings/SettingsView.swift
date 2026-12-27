@@ -33,6 +33,15 @@ enum AppearanceTheme: String, CaseIterable, Identifiable {
 
     /// 右上角当前值文案
     var caption: String { rawValue }
+
+    /// 副标题随选中项变化（对齐安卓实机 §10.9）
+    var subtitle: String {
+        switch self {
+        case .pure: return "理想风极简纯白 · 零边框浅灰浮岛"
+        case .ambient: return "氛围光渐变 · 镜面倒影毛玻璃"
+        case .graphite: return "特斯拉风纯黑灰 · 无框极简列表"
+        }
+    }
 }
 
 struct SettingsView: View {
@@ -65,6 +74,8 @@ struct SettingsView: View {
             GroupLabel(text: "钥匙与服务")
             keyServicesCard
             wakeWidgetCard
+            guideCard
+            vehiclesCard
             moreSection
         }
         .task { await loadLicense() }
@@ -78,6 +89,9 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showTokenImport) {
             DebugTokenSheet().environmentObject(session)
+        }
+        .sheet(isPresented: $showBindGuide) {
+            FirstBindGuideSheet(onBind: { showBindGuide = false })
         }
     }
 
@@ -148,6 +162,107 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    // MARK: 新手使用与配对指引（安卓 §10.9 第 7 组）
+
+    @State private var showBindGuide = false
+
+    private var guideCard: some View {
+        Button {
+            showBindGuide = true
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(Light.softFill)
+                        .frame(width: 38, height: 38)
+                    Image(systemName: "book.closed")
+                        .font(.system(size: 16))
+                        .foregroundColor(Light.blue)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("新手使用与配对指引")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(Light.title)
+                    Text("蓝牙配对步骤与常见问题说明")
+                        .font(.system(size: 12))
+                        .foregroundColor(Light.caption)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Light.caption)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 72)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Light.card)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 账号绑定车辆（安卓 §10.9 第 8 组）
+
+    private var vehiclesCard: some View {
+        CardBox(padding: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("账号绑定车辆（\(session.vehicles.count) 辆）")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(Light.title)
+                    Spacer()
+                }
+
+                if session.vehicles.isEmpty {
+                    Text("当前会话未返回车辆列表，下拉刷新或重新登录后再试。")
+                        .font(.system(size: 12))
+                        .foregroundColor(Light.caption)
+                } else {
+                    ForEach(session.vehicles) { vehicle in
+                        Button {
+                            Task { await session.switchVehicle(vehicle.vin) }
+                        } label: {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(vehicle.displayName)
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundColor(Light.title)
+                                    Text("\(vehicle.licensePlate ?? "—") · \(maskedVin(vehicle.vin))")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(Light.caption)
+                                }
+                                Spacer(minLength: 8)
+                                if vehicle.vin == session.currentVin {
+                                    Text("当前车辆")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundColor(Light.blue)
+                                        .padding(.horizontal, 8)
+                                        .frame(height: 22)
+                                        .background(Capsule().fill(Light.blue.opacity(0.12)))
+                                } else {
+                                    Text(vehicle.roleName ?? "owner")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(Light.caption)
+                                }
+                            }
+                            .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.plain)
+
+                        if vehicle.vin != session.vehicles.last?.vin {
+                            HairLine()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func maskedVin(_ vin: String) -> String {
+        guard vin.count > 8 else { return vin }
+        return vin.prefix(4) + "****" + vin.suffix(4)
     }
 
     // MARK: 偏好设置
@@ -357,7 +472,7 @@ struct SettingsView: View {
                         Text("外观主题")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundColor(Light.title)
-                        Text("柔和车展渐变 · 镜面倒影毛玻璃")
+                        Text(theme.subtitle)
                             .font(.system(size: 12))
                             .foregroundColor(Light.caption)
                     }

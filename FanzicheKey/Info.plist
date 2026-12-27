@@ -58,6 +58,11 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用于把调试日志发送到局域网内的开发机，便于真机验证蓝牙钥匙流程</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>iosamap</string>
+		<string>baidumap</string>
+	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

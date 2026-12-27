@@ -228,11 +228,14 @@ struct HomeDashboardView: View {
                         .acTargetTemp(temperature: target.tempC),
                         .steeringWheelHeat(turnOn: true)
                     ]
-                    // 冬日走座椅加热，夏日走座椅通风；档位 1/2/3 与源端一致
-                    let seats: [SeatPosition] = [.driver, .passenger]
-                    commands.append(target.kind.usesVent
-                                    ? .seatVent(level: target.level, seats: seats)
-                                    : .seatHeating(level: target.level, seats: seats))
+                    // 冬日走座椅加热，夏日走座椅通风；主驾/副驾档位分别下发
+                    if target.kind.usesVent {
+                        commands.append(.seatVent(level: target.level, seats: [.driver]))
+                        commands.append(.seatVent(level: target.passengerLevel, seats: [.passenger]))
+                    } else {
+                        commands.append(.seatHeating(level: target.level, seats: [.driver]))
+                        commands.append(.seatHeating(level: target.passengerLevel, seats: [.passenger]))
+                    }
                     onRunSequence(commands)
                     pendingDeparture = nil
                 }
@@ -317,14 +320,18 @@ struct HomeDashboardView: View {
     }
 
     private var statusLine: some View {
-        HStack(spacing: 7) {
+        HStack(alignment: .top, spacing: 7) {
             Circle()
                 .fill(Theme.Palette.accentGreen)
                 .frame(width: 7, height: 7)
-            Text("\(snapshot.lockStateText) · \(snapshot.onlineText) · 车端 \(snapshot.vehicleClock)")
-                .font(Theme.Fonts.statusLine)
-                .foregroundStyle(Theme.Palette.textOnDark.opacity(0.82))
-            Spacer()
+                .padding(.top, 5)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(snapshot.lockStateText) · \(snapshot.onlineText) · 总里程 \(formattedMileage) km")
+                Text("车端 \(snapshot.vehicleClock) · \(snapshot.passiveEntryHint)")
+            }
+            .font(Theme.Fonts.statusLine)
+            .foregroundStyle(Theme.Palette.textOnDark.opacity(0.82))
+            Spacer(minLength: 0)
         }
     }
 

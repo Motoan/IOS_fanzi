@@ -25,29 +25,35 @@ struct DeparturePreset: Identifiable {
     var tempC: Int
     /// 档位 1/2/3（低/中/高）
     var level: Int
+    /// 副驾档位（安卓预设里主驾与副驾分别可调）
+    var passengerLevel: Int
 
     var id: String { kind.rawValue }
 
     var detailText: String {
-        kind.usesVent ? "\(tempC)°C · 通风\(level)档" : "\(tempC)°C · 加热\(level)档"
+        let mode = kind.usesVent ? "通风" : "加热"
+        return "\(tempC)°C · 主驾\(mode)\(level)档 · 副驾\(mode)\(passengerLevel)档"
     }
 
     // MARK: 持久化（UserDefaults）
 
     private var tempKey: String { "departure.\(kind.rawValue).temp" }
     private var levelKey: String { "departure.\(kind.rawValue).level" }
+    private var passengerKey: String { "departure.\(kind.rawValue).passengerLevel" }
 
     static func load(_ kind: Kind) -> DeparturePreset {
         let defaults = UserDefaults.standard
         let temp = defaults.object(forKey: "departure.\(kind.rawValue).temp") as? Int ?? kind.defaultTempC
         let level = defaults.object(forKey: "departure.\(kind.rawValue).level") as? Int ?? kind.defaultLevel
-        return DeparturePreset(kind: kind, tempC: temp, level: level)
+        let passenger = defaults.object(forKey: "departure.\(kind.rawValue).passengerLevel") as? Int ?? level
+        return DeparturePreset(kind: kind, tempC: temp, level: level, passengerLevel: passenger)
     }
 
     func save() {
         let defaults = UserDefaults.standard
         defaults.set(tempC, forKey: tempKey)
         defaults.set(level, forKey: levelKey)
+        defaults.set(passengerLevel, forKey: passengerKey)
     }
 }
 
@@ -60,8 +66,24 @@ struct DeparturePresetEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var tempC: Int
     @State private var level: Int
+    @State private var passengerLevel: Int
 
     private let levels = ["低档", "中档", "高档"]
+
+    private func levelRow(title: String, value: Binding<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.system(size: 14))
+                .foregroundColor(Light.body)
+            HStack(spacing: 10) {
+                ForEach(0..<levels.count, id: \.self) { index in
+                    SelectChip(label: levels[index], selected: value.wrappedValue == index + 1) {
+                        value.wrappedValue = index + 1
+                    }
+                }
+            }
+        }
+    }
 
     init(kind: DeparturePreset.Kind = .winter,
          onSave: @escaping (DeparturePreset) -> Void) {
@@ -70,6 +92,7 @@ struct DeparturePresetEditor: View {
         let preset = DeparturePreset.load(kind)
         _tempC = State(initialValue: preset.tempC)
         _level = State(initialValue: preset.level)
+        _passengerLevel = State(initialValue: preset.passengerLevel)
     }
 
     var body: some View {
@@ -121,18 +144,8 @@ struct DeparturePresetEditor: View {
                     RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white)
                 )
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(kind.usesVent ? "座椅通风档位" : "座椅加热档位")
-                        .font(.system(size: 14))
-                        .foregroundColor(Light.body)
-                    HStack(spacing: 10) {
-                        ForEach(0..<levels.count, id: \.self) { index in
-                            SelectChip(label: levels[index], selected: level == index + 1) {
-                                level = index + 1
-                            }
-                        }
-                    }
-                }
+                levelRow(title: "主驾座椅\(kind.usesVent ? "通风" : "加热")", value: $level)
+                levelRow(title: "副驾座椅\(kind.usesVent ? "通风" : "加热")", value: $passengerLevel)
 
                 Text("方向盘加热固定开启；确认执行时按顺序下发空调 → 方向盘 → 主副驾座椅。")
                     .font(.system(size: 11.5))
@@ -158,7 +171,8 @@ struct DeparturePresetEditor: View {
                     .buttonStyle(.plain)
 
                     DarkActionButton(title: "保存") {
-                        let preset = DeparturePreset(kind: kind, tempC: tempC, level: level)
+                        let preset = DeparturePreset(kind: kind, tempC: tempC,
+                                                     level: level, passengerLevel: passengerLevel)
                         onSave(preset)
                         dismiss()
                     }

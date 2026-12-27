@@ -18,6 +18,7 @@ struct BleKeyConsoleView: View {
     /// 页面内联日志（对应 Android 端 qr23/qr26… 的 Snackbar 值）
     @State private var toast: String = ""
     @State private var hasVIN = true
+    @State private var showBindGuide = false
 
     private var shortMAC: String {
         let parts = targetMAC.split(separator: ":")
@@ -42,7 +43,17 @@ struct BleKeyConsoleView: View {
                     .padding(.horizontal, 6)
             }
         }
-        .onAppear { ble.configure(mac: targetMAC, iv: [], key: []) }
+        .onAppear {
+            ble.configure(mac: targetMAC, iv: [], key: [])
+            // 首次进入蓝牙钥匙页弹一次绑定引导（对齐安卓 §10.14）
+            if !UserDefaults.standard.bool(forKey: "bleBindGuideShown") {
+                showBindGuide = true
+                UserDefaults.standard.set(true, forKey: "bleBindGuideShown")
+            }
+        }
+        .sheet(isPresented: $showBindGuide) {
+            FirstBindGuideSheet(onBind: {})
+        }
     }
 
     // MARK: 连接状态卡

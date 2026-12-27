@@ -87,9 +87,13 @@ struct MileageView: View {
             onBack: { dismiss() }
         ) {
             topTabs
-            periodTabs
-            summaryCard
-            tripListCard
+            if tab == 0 {
+                periodTabs
+                summaryCard
+                tripListCard
+            } else {
+                chargingCard
+            }
         }
         .refreshable { await session.refreshStatus() }
     }
@@ -105,6 +109,52 @@ struct MileageView: View {
         HStack(spacing: 10) {
             ForEach(0..<periods.count, id: \.self) { i in
                 SelectChip(label: periods[i], selected: period == i) { period = i }
+            }
+        }
+    }
+
+    // MARK: 充电统计（对齐安卓 §10.6）
+
+    @AppStorage("batteryPackKwh") private var packKwh: Int = 77
+
+    private var chargingCard: some View {
+        VStack(spacing: 14) {
+            CardBox(padding: 18) {
+                VStack(alignment: .leading, spacing: 14) {
+                    CardHead(symbol: "bolt.car", title: "累计充电统计")
+
+                    HStack(spacing: 10) {
+                        metricTile("累计充电量", "0.0 kWh")
+                        metricTile("累计充电次数", "\(snapshot.chargeSessions) 次")
+                    }
+                    HStack(spacing: 10) {
+                        metricTile("本月充电量", "0.0 kWh")
+                        metricTile("平均每次充电", "--")
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("电池包容量（用于换算电量）")
+                            .font(.system(size: 13))
+                            .foregroundColor(Light.caption)
+                        HStack(spacing: 10) {
+                            ForEach([64, 77, 90], id: \.self) { value in
+                                SelectChip(label: "\(value)度", selected: packKwh == value) {
+                                    packKwh = value
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            CardBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    CardHead(symbol: "list.bullet.rectangle", title: "每次充电明细（共 0 次）")
+                    Text("暂无已记录的充电记录。车辆每次充电导致电量上升后，打开 App 刷新车况即可自动记录本次充电量、起止 SOC 与累计电量。")
+                        .font(.system(size: 12))
+                        .foregroundColor(Light.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }

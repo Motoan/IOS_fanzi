@@ -40,7 +40,7 @@ struct PassiveEntryView: View {
             case .walkAway: return "按平时习惯正常离车走远（6～8 米），点击采集 6 秒离车信号。"
             }
         }
-        var seconds: Int { self == .walkAway ? 6 : 4 }
+        var seconds: Int { 5 }
     }
 
     var body: some View {
@@ -51,6 +51,7 @@ struct PassiveEntryView: View {
                     onBack: { dismiss() }) {
 
             switchCard
+            bleTestCard
             calibrationCard
             healthCard
             if let hint {
@@ -60,6 +61,44 @@ struct PassiveEntryView: View {
             }
         }
         .onDisappear { sampleTask?.cancel() }
+    }
+
+    // MARK: 蓝牙锁车 / 解锁（调试，对齐安卓 §10.11）
+
+    private var bleTestCard: some View {
+        CardBox {
+            VStack(alignment: .leading, spacing: 12) {
+                CardHead(symbol: "lock.rotation", title: "蓝牙锁车 / 解锁")
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await session.run(.lock) }
+                    } label: {
+                        Text("蓝牙锁车")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(RoundedRectangle(cornerRadius: 14).fill(Light.title))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        Task { await session.run(.unlock) }
+                    } label: {
+                        Text("蓝牙解锁")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(Light.title)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(RoundedRectangle(cornerRadius: 14).fill(Color.white))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Text("用于验证蓝牙直连通道，与首页锁车共用同一条链路。")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(Light.caption)
+            }
+        }
     }
 
     // MARK: 开关与档位
