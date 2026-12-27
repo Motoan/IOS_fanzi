@@ -406,9 +406,11 @@ struct HomeDashboardView: View {
                             Circle()
                                 .fill(Theme.Palette.circleButtonFill)
                                 .frame(width: 74, height: 74)
-                            Image(systemName: action.symbol)
-                                .font(.system(size: 23, weight: .regular))
-                                .foregroundStyle(action.isActive ? Theme.Palette.accentGreen : Theme.Palette.circleButtonIcon)
+                            QuickActionIcon(
+                                action: action,
+                                size: 30,
+                                color: action.isActive ? Theme.Palette.accentGreen : Theme.Palette.circleButtonIcon
+                            )
                         }
                         Text(action.title)
                             .font(Theme.Fonts.quickActionLabel)
@@ -448,9 +450,9 @@ struct HomeDashboardView: View {
                     Circle()
                         .fill(Theme.Palette.stepperFill)
                         .frame(width: 34, height: 34)
-                    Image(systemName: "fanblades")
-                        .font(.system(size: 15, weight: .regular))
-                        .foregroundStyle(Theme.Palette.textSecondary)
+                    AndroidVectorIcon(paths: AndroidIconPaths.fan,
+                                      color: Theme.Palette.textSecondary)
+                        .frame(width: 20, height: 20)
                 }
             }
 
@@ -553,9 +555,8 @@ struct HomeDashboardView: View {
                     Circle()
                         .fill(Theme.Palette.stepperFill)
                         .frame(width: 36, height: 36)
-                    Image(systemName: "carseat.left")
-                        .font(.system(size: 16, weight: .regular))
-                        .foregroundStyle(Theme.Palette.textSecondary)
+                    QuickActionIcon(action: .seat, size: 19,
+                                    color: Theme.Palette.textSecondary)
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text("座椅舒适")
@@ -594,9 +595,10 @@ struct HomeDashboardView: View {
                     Circle()
                         .fill(Theme.Palette.accentGreen.opacity(0.18))
                         .frame(width: 36, height: 36)
-                    Image(systemName: "checkmark.shield.fill")
-                        .font(.system(size: 16, weight: .regular))
-                        .foregroundStyle(Theme.Palette.accentGreen)
+                    ShieldCheckShape()
+                        .stroke(Theme.Palette.accentGreen,
+                                style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                        .frame(width: 19, height: 19)
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text("车况正常")
