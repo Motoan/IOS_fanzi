@@ -22,12 +22,22 @@ struct BatterySnapshot {
 // MARK: - 电池与能耗页
 //
 // 基准：`ios_shots\v160\11_battery.png` + `11_battery.xml`
+// 层级对齐 ANDROID_1.6.2_UI_HIERARCHY.md §5.6.5：动力电池参数 → 充电上限设置 → 充放电与 12V。
+// 安卓无独立「充电」页，充电启停与上限设置合并在本页（原 ChargeControlView 已并入）。
 
 struct BatteryView: View {
+    @EnvironmentObject private var session: AppSession
     @Environment(\.dismiss) private var dismiss
-    @State var snapshot: BatterySnapshot = .mock
-    var vehicleName: String = "飞凡汽车 F7"
-    var onChargeLimitChange: (Int) -> Void = { _ in }
+
+    @State private var confirmStop = false
+
+    private var snapshot: BatterySnapshot {
+        session.rawStatus.map(BatterySnapshot.from) ?? .mock
+    }
+
+    private var vehicleName: String {
+        session.currentVehicle?.displayName ?? "飞凡汽车 F7"
+    }
 
     var body: some View {
         LightScreen(
@@ -37,7 +47,19 @@ struct BatteryView: View {
         ) {
             batteryParamsCard
             chargeLimitCard
+            chargeActionCard
             dischargeCard
+        }
+        .refreshable { await session.refreshStatus() }
+        .overlay {
+            if confirmStop {
+                ConfirmActionDialog(
+                    message: "将向车辆发送远程停止充电指令，确认继续？",
+                    isPresented: $confirmStop
+                ) {
+                    Task { await session.run(.chargeStartStop(start: false)) }
+                }
+            }
         }
     }
 
@@ -78,11 +100,41 @@ struct BatteryView: View {
                 HStack(spacing: 10) {
                     ForEach([80, 90, 100], id: \.self) { value in
                         SelectChip(label: "\(value)%", selected: snapshot.chargeLimit == value) {
-                            snapshot.chargeLimit = value
-                            onChargeLimitChange(value)
+                            // 车端只接受 level 5/6/7 → level*10+30
+                            Task { await session.run(.chargeTargetSoc(level: (value - 30) / 10)) }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private var chargeActionCard: some View {
+        CardBox(padding: 18) {
+            VStack(alignment: .leading, spacing: 12) {
+                CardHead(symbol: "power", title: "充电启停")
+                HStack(spacing: 10) {
+                    DarkActionButton(title: "开始充电", symbol: "bolt.fill") {
+                        Task { await session.run(.chargeStartStop(start: true)) }
+                    }
+                    Button {
+                        confirmStop = true
+                    } label: {
+                        Text("停止充电")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(Light.title)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 48)
+                            .background(
+                                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                    .fill(Color.white)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+                Text("快充 / 慢充枪插合状态由车端周期上报；开始充电前请确认充电枪已插到位。")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(Light.caption)
             }
         }
     }
@@ -109,4 +161,5 @@ struct BatteryView: View {
 
 #Preview {
     NavigationStack { BatteryView() }
+        .environmentObject(AppSession())
 }

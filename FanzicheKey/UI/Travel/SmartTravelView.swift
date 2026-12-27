@@ -6,6 +6,7 @@ import SwiftUI
 // 数据面：SceneNew / SceneFunctionNew / SceneParamNew（见 Core/Models/SmartScene.swift）
 
 struct SmartTravelView: View {
+    @EnvironmentObject private var session: AppSession
     @Environment(\.dismiss) private var dismiss
 
     enum Preset: String, CaseIterable { case winter = "冬日出行", summer = "夏日出行" }
@@ -74,7 +75,7 @@ struct SmartTravelView: View {
     private var actionRow: some View {
         HStack(spacing: 14) {
             Button {
-                toast = "已向云端下发「\(preset.rawValue)」场景"
+                executePreset()
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "play.fill")
@@ -92,7 +93,7 @@ struct SmartTravelView: View {
             .buttonStyle(.plain)
 
             Button {
-                toast = "已关闭「\(preset.rawValue)」场景"
+                closePreset()
             } label: {
                 HStack(spacing: 6) {
                     RoundedRectangle(cornerRadius: 2)
@@ -106,6 +107,45 @@ struct SmartTravelView: View {
                 .frame(height: 48)
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    /// 立即执行：按「空调 → 方向盘 → 主副驾座椅」顺序下发（与安卓云端场景同序）
+    private func executePreset() {
+        Task {
+            if acEnabled { await session.run(.acSwitch(turnOn: true)) }
+            if acEnabled { await session.run(.acTargetTemp(temperature: acTemp)) }
+            if wheelEnabled { await session.run(.steeringWheelHeat(turnOn: true)) }
+            if driverEnabled || passengerEnabled {
+                var seats: [SeatPosition] = []
+                if driverEnabled { seats.append(.driver) }
+                if passengerEnabled { seats.append(.passenger) }
+                if preset == .winter {
+                    await session.run(.seatHeating(level: driverLevel + 1, seats: seats))
+                } else {
+                    await session.run(.seatVent(level: driverLevel + 1, seats: seats))
+                }
+            }
+            if rearLeftEnabled {
+                if preset == .winter {
+                    await session.run(.seatHeating(level: rearLeftLevel + 1, seats: [.rearLeft]))
+                } else {
+                    await session.run(.seatVent(level: rearLeftLevel + 1, seats: [.rearLeft]))
+                }
+            }
+            toast = "已下发「\(preset.rawValue)」场景指令"
+        }
+    }
+
+    /// 关闭场景：空调、方向盘与全部座椅复位
+    private func closePreset() {
+        Task {
+            await session.run(.acSwitch(turnOn: false))
+            await session.run(.steeringWheelHeat(turnOn: false))
+            // level 4 = 关闭（源端语义）
+            await session.run(.seatHeating(level: 4, seats: SeatPosition.allCases))
+            await session.run(.seatVent(level: 4, seats: SeatPosition.allCases))
+            toast = "已关闭「\(preset.rawValue)」场景"
         }
     }
 
@@ -218,4 +258,5 @@ struct SmartTravelView: View {
 
 #Preview {
     NavigationStack { SmartTravelView() }
+        .environmentObject(AppSession())
 }

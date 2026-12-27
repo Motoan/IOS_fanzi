@@ -10,16 +10,10 @@ struct TripRecord: Identifiable {
 }
 
 struct MileageScreenSnapshot {
-    var todayKm: Double = 0.0
     var todayAvgConsumption: String = "--"
     var totalOdometerKm: Int = 31166
     var estimatedConsumption: String = "--"
     var chargeSessions: Int = 0
-    /// 近 7 日柱状图（日期标签 + 里程）
-    var weekdays: [(String, Double)] = [
-        ("12/21", 0), ("12/22", 0), ("12/23", 0),
-        ("12/24", 0), ("12/25", 0), ("12/26", 0), ("今天", 0)
-    ]
     var trips: [TripRecord] = []
 
     static let mock = MileageScreenSnapshot()
@@ -28,16 +22,63 @@ struct MileageScreenSnapshot {
 // MARK: - 里程与电耗页
 //
 // 基准：`ios_shots\v160\10_mileage.png`
+// 层级对齐 ANDROID_1.6.2_UI_HIERARCHY.md §5.6.4：
+// 充电统计（0 次）｜按天/按周/按月 → 今日里程/今日平均电耗 → 总里程/综合估算电耗 → 7 日柱状图 → 行程明细空态
 
 struct MileageView: View {
+    @EnvironmentObject private var session: AppSession
     @Environment(\.dismiss) private var dismiss
-    @State var snapshot: MileageScreenSnapshot = .mock
-    var vehicleName: String = "飞凡汽车 F7"
 
     @State private var tab: Int = 0          // 0 里程与电耗 / 1 充电统计
     @State private var period: Int = 0       // 0 按天 / 1 按周 / 2 按月
 
     private let periods = ["按天", "按周", "按月"]
+
+    private var vehicleName: String {
+        session.currentVehicle?.displayName ?? "飞凡汽车 F7"
+    }
+
+    private var snapshot: MileageScreenSnapshot {
+        guard let status = session.rawStatus else { return .mock }
+        return MileageScreenSnapshot.from(status)
+    }
+
+    /// 今日里程：以当日首次刷新到的总里程为基准差分（车端不直发"今日里程"字段）
+    private var todayKm: Double {
+        let odo = snapshot.totalOdometerKm
+        guard odo > 0 else { return 0 }
+        let defaults = UserDefaults.standard
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        let today = formatter.string(from: Date())
+        if defaults.string(forKey: "mileage.day") != today
+            || defaults.object(forKey: "mileage.baseOdo") == nil {
+            defaults.set(today, forKey: "mileage.day")
+            defaults.set(odo, forKey: "mileage.baseOdo")
+            return 0
+        }
+        let base = defaults.integer(forKey: "mileage.baseOdo")
+        if odo < base {
+            defaults.set(odo, forKey: "mileage.baseOdo")
+            return 0
+        }
+        return Double(odo - base)
+    }
+
+    /// 近 7 日柱状图标签（末尾为今天）；历史里程切片由本地缓存累积，暂无记录时为 0
+    private var weekBars: [(String, Double)] {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "M/d"
+        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        var bars: [(String, Double)] = []
+        for offset in stride(from: 6, through: 0, by: -1) {
+            let date = Calendar.current.date(byAdding: .day, value: -offset, to: Date()) ?? Date()
+            bars.append((offset == 0 ? "今天" : formatter.string(from: date),
+                         offset == 0 ? todayKm : 0))
+        }
+        return bars
+    }
 
     var body: some View {
         LightScreen(
@@ -50,6 +91,7 @@ struct MileageView: View {
             summaryCard
             tripListCard
         }
+        .refreshable { await session.refreshStatus() }
     }
 
     private var topTabs: some View {
@@ -74,7 +116,7 @@ struct MileageView: View {
 
                 VStack(spacing: 10) {
                     HStack(spacing: 10) {
-                        metricTile("今日里程", String(format: "%.1f km", snapshot.todayKm))
+                        metricTile("今日里程", String(format: "%.1f km", todayKm))
                         metricTile("今日平均电耗", snapshot.todayAvgConsumption)
                     }
                     HStack(spacing: 10) {
@@ -117,10 +159,11 @@ struct MileageView: View {
     }
 
     private var chart: some View {
-        let maxValue = max(snapshot.weekdays.map { $0.1 }.max() ?? 0, 1)
+        let bars = weekBars
+        let maxValue = max(bars.map { $0.1 }.max() ?? 0, 1)
         return VStack(spacing: 8) {
             HStack(alignment: .bottom, spacing: 0) {
-                ForEach(Array(snapshot.weekdays.enumerated()), id: \.offset) { _, item in
+                ForEach(Array(bars.enumerated()), id: \.offset) { _, item in
                     VStack(spacing: 6) {
                         RoundedRectangle(cornerRadius: 3, style: .continuous)
                             .fill(Light.softFill)
@@ -173,4 +216,5 @@ struct MileageView: View {
 
 #Preview {
     NavigationStack { MileageView() }
+        .environmentObject(AppSession())
 }

@@ -57,12 +57,15 @@ struct SettingsView: View {
             onTrailingTap: { refreshTick += 1 },
             onBack: { dismiss() }
         ) {
+            // 分组顺序对齐 ANDROID_1.6.2_UI_HIERARCHY.md §5.6.1：
+            // 外观主题 → 车模车身色 → 车主卡 → 钥匙与服务 → 车辆与偏好 → 车控与增值 → 诊断
             appearanceCard
             carColorCard
             vipCard
-            preferenceCard
             GroupLabel(text: "钥匙与服务")
             keyServicesCard
+            GroupLabel(text: "车辆与偏好")
+            preferenceCard
             GroupLabel(text: "车控与增值")
             servicesCard
             GroupLabel(text: "诊断")
@@ -195,13 +198,6 @@ struct SettingsView: View {
                     linkRow(symbol: "slider.horizontal.3", tint: Light.blue,
                             title: "远程控车面板",
                             subtitle: "空调、座椅、方向盘、遮阳帘、车窗四态")
-                }
-                .buttonStyle(.plain)
-                HairLine()
-                NavigationLink { ChargeControlView() } label: {
-                    linkRow(symbol: "bolt.car.fill", tint: Light.green,
-                            title: "充电控制",
-                            subtitle: "开始/停止充电、目标上限 80/90/100%")
                 }
                 .buttonStyle(.plain)
                 HairLine()

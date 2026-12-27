@@ -18,18 +18,15 @@ struct RootView: View {
     }
 }
 
+/// 二级页路由（对齐安卓：无底部导航、无「我的」Tab，设置页即"我的"；
+/// 充电并入电池与能耗页，铁将军等入口全部收敛到设置页，首页只保留卡片层级）
 enum AppRoute: Hashable {
     case settings
     case bleKeyConsole
     case battery
     case mileage
     case smartTravel
-    case remotePanel
-    case charge
     case location
-    case community
-    case feedback
-    case license
 }
 
 struct MainTabView: View {
@@ -37,26 +34,27 @@ struct MainTabView: View {
     @State private var path: [AppRoute] = []
 
     var body: some View {
-        // 1.6.0 首页底部没有 TabBar（整屏纵向流，底部止于电池体检卡），
-        // 全部二级页面走 push 栈。
+        // 1.6.2 层级：单 NavigationStack，首页卡片点进二级页，设置从顶栏进。
         NavigationStack(path: $path) {
             HomeDashboardView(
                 snapshot: session.snapshot,
                 vehicleImageName: session.vehicleAssetName,
+                health: session.rawStatus.map(VehicleHealthSnapshot.from) ?? .mock,
                 onQuickAction: { action in
                     Task { await session.handleQuickAction(action) }
+                },
+                onCommand: { command in
+                    Task { await session.run(command) }
+                },
+                onRunSequence: { commands in
+                    Task { await session.runSequence(commands) }
                 },
                 onOpenSettings: { path.append(.settings) },
                 onOpenBleKey: { path.append(.bleKeyConsole) },
                 onOpenBattery: { path.append(.battery) },
                 onOpenMileage: { path.append(.mileage) },
                 onOpenSmartTravel: { path.append(.smartTravel) },
-                onOpenRemotePanel: { path.append(.remotePanel) },
-                onOpenCharge: { path.append(.charge) },
-                onOpenLocation: { path.append(.location) },
-                onOpenCommunity: { path.append(.community) },
-                onOpenFeedback: { path.append(.feedback) },
-                onOpenLicense: { path.append(.license) }
+                onOpenLocation: { path.append(.location) }
             )
             .refreshable { await session.refreshStatus() }
             .task {
@@ -77,12 +75,7 @@ struct MainTabView: View {
                 case .battery: BatteryView()
                 case .mileage: MileageView()
                 case .smartTravel: SmartTravelView()
-                case .remotePanel: RemotePanelView()
-                case .charge: ChargeControlView()
                 case .location: VehicleLocationView()
-                case .community: CommunityView()
-                case .feedback: FeedbackView()
-                case .license: LicenseView()
                 }
             }
         }

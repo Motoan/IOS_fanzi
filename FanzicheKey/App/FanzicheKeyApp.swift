@@ -140,8 +140,14 @@ final class AppSession: ObservableObject {
         }
     }
 
-    // MARK: 桌面小组件 / URL Scheme
+    /// 顺序下发多条指令（一键备车等场景）；run() 内部有 commandBusy 去重，必须逐条 await
+    func runSequence(_ commands: [VehicleCommand]) async {
+        for command in commands {
+            await run(command)
+        }
+    }
 
+    // MARK: 桌面小组件 / URL Scheme
     /// 把最新车况写进共享域，供 4×2 小组件展示
     private func syncWidget() {
         let defaults = UserDefaults(suiteName: "group.com.fanzi.fanzichekey") ?? .standard
