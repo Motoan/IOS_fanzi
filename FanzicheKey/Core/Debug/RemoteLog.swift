@@ -25,7 +25,7 @@ final class RemoteLog {
     private let formatter: DateFormatter
 
     private init() {
-        let host = UserDefaults.standard.string(forKey: "logHost") ?? "192.168.1.82"
+        let host = UserDefaults.standard.string(forKey: "logHost") ?? "192.168.1.42"
         let port = UserDefaults.standard.object(forKey: "logPort") as? Int ?? 8899
         endpoint = URL(string: "http://\(host):\(port)/log")!
         session = URLSession(configuration: .ephemeral)
