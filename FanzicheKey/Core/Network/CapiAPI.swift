@@ -41,14 +41,26 @@ struct CapiAPI: Sendable {
                                                     "watch-man-id": Self.watchManId])
     }
 
-    /// Java: quickLoginByVcodeV3(@Header("watch-man-mobile") String,
-    ///                           @Query("brandCode") String,
-    ///                           @Field("data") String, @Field("brandCode") String, @Field("timestamp") String)
+    /// Java: quickLoginByVcodeV3(@Header("watch-man-mobile") String, ...)
     func quickLoginByVcodeV3(mobile: String,
                              brandCode: String,
                              data: String,
                              timestamp: String) async throws -> JSONValue {
         try await client.requestJSONValue(Endpoints.CAPI.quickLoginByVcodeV3,
+                                          form: [("data", data),
+                                                 ("brandCode", brandCode),
+                                                 ("timestamp", timestamp)],
+                                          query: [("brandCode", brandCode)],
+                                          headers: ["watch-man-mobile": mobile,
+                                                    "watch-man-id": Self.watchManId])
+    }
+
+    /// 官方 iOS 3.4.1 的短信登录：uais/1.0/quickLoginByVcodeV2
+    func quickLoginByVcodeV2(mobile: String,
+                             brandCode: String,
+                             data: String,
+                             timestamp: String) async throws -> JSONValue {
+        try await client.requestJSONValue(Endpoints.CAPI.quickLoginByVcodeV2,
                                           form: [("data", data),
                                                  ("brandCode", brandCode),
                                                  ("timestamp", timestamp)],

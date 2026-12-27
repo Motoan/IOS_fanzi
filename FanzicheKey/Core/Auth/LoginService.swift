@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 // MARK: - 登录模型
 
@@ -222,8 +223,12 @@ struct LoginService {
 
     private func quickLogin(phone: String, code: String, deviceId: String) async throws {
         let timestamp = String(Int64(Date().timeIntervalSince1970 * 1000))
+        var credentials = client.credentials
+        credentials.deviceId = deviceId
+        client.credentials = credentials
+
         // 字段名与取值逐字对齐抓包（Android 指纹），服务端按 appPlatform 决定 token 受众
-        let payload: [String: Any] = [
+        let androidPayload: [String: Any] = [
             "appPlatform": "Android",
             "appType": "mp4NRapp",
             "app_version": "飞凡汽车_4.3.0",
@@ -239,18 +244,38 @@ struct LoginService {
             "uuid": deviceId,
             "vcode": code
         ]
-        let data = try Self.jsonString(payload)
+        var response = try await CapiAPI(client: client)
+            .quickLoginByVcodeV3(mobile: phone, brandCode: "4",
+                                 data: try Self.jsonString(androidPayload), timestamp: timestamp)
 
-        var credentials = client.credentials
-        credentials.deviceId = deviceId
-        client.credentials = credentials
+        var errCode = response["err_resp"]?["code"]?.stringValue ?? ""
+        if response["data"]?["loginData"]?["token"]?.stringValue?.isEmpty != false,
+           ["14681", "14683"].contains(errCode) {
+            // 官方 iOS 3.4.1 用的是 V2：appType=mp4Rapp、platformType=IOS。
+            // 只在风控类错误码上切换，避免无谓地多打一次消耗验证码。
+            RLog("V3 返回 \(errCode)，改用官方 iOS 的 V2 形态重试")
+            let iosPayload: [String: Any] = [
+                "appType": "mp4Rapp",
+                "deviceId": deviceId,
+                "mobile_brand": "Apple",
+                "mobile_type": "iPhone",
+                "os_version": UIDevice.current.systemVersion,
+                "phone": try PhoneCipher.encrypt(phone),
+                "phoneName": UIDevice.current.name,
+                "platformType": "IOS",
+                "sid": "",
+                "userInfo": "",
+                "uuid": deviceId,
+                "vcode": code
+            ]
+            response = try await CapiAPI(client: client)
+                .quickLoginByVcodeV2(mobile: phone, brandCode: "4",
+                                     data: try Self.jsonString(iosPayload), timestamp: timestamp)
+            errCode = response["err_resp"]?["code"]?.stringValue ?? ""
+        }
 
-        let response = try await CapiAPI(client: client)
-            .quickLoginByVcodeV3(mobile: phone, brandCode: "4", data: data, timestamp: timestamp)
-
-        let errCode = response["err_resp"]?["code"]?.stringValue ?? "-"
         let gotToken = (response["data"]?["loginData"]?["token"]?.stringValue?.isEmpty == false)
-        RLog("CAPI quickLogin → err=\(errCode) token=\(gotToken == true ? "yes" : "no") msg=\(Self.capiMessage(response, fallback: ""))")
+        RLog("CAPI quickLogin → err=\(errCode.isEmpty ? "-" : errCode) token=\(gotToken == true ? "yes" : "no") msg=\(Self.capiMessage(response, fallback: ""))")
 
         guard let loginData = response["data"]?["loginData"],
               let token = loginData["token"]?.stringValue,

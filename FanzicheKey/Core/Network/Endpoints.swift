@@ -188,6 +188,11 @@ enum Endpoints {
             service: .capi, path: "app-mp/uais/1.0/quickLoginByVcodeV3",
             method: .post, encoding: .form,
             queryKeys: ["brandCode"], headerKeys: ["watch-man-mobile", "watch-man-id"])
+        /// 官方 iOS 3.4.1 用的 V2 版本（appType=mp4Rapp、platformType=IOS）
+        static let quickLoginByVcodeV2 = APIEndpoint(
+            service: .capi, path: "app-mp/uais/1.0/quickLoginByVcodeV2",
+            method: .post, encoding: .form,
+            queryKeys: ["brandCode"], headerKeys: ["watch-man-mobile", "watch-man-id"])
         static let swapToken = APIEndpoint(
             service: .capi, path: "api/validation/toc/token/swap",
             method: .get, encoding: .query, queryKeys: ["types", "deviceId"])
