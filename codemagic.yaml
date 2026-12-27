@@ -60,7 +60,7 @@ workflows:
           ls -lh FanzicheKey-unsigned.ipa
 
       - name: Build simulator and screenshot
-        continue-on-error: true
+        ignore_failure: true
         script: |
           set -o pipefail
           xcodebuild \
