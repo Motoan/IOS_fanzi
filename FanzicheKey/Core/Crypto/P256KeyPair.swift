@@ -12,8 +12,8 @@ final class P256KeyPair {
     let publicKey: SecKey
 
     enum KeyError: Error {
-        case generateFailed(OSStatus)
-        case exportFailed(OSStatus)
+        case generateFailed
+        case exportFailed
     }
 
     init() throws {
@@ -23,39 +23,27 @@ final class P256KeyPair {
             kSecAttrKeySizeInBits: 256,
             kSecAttrIsPermanent: false
         ]
-        var err: Unmanaged<CFError>?
-        guard let key = SecKeyCreateRandomKey(attrs as CFDictionary, &err) else {
-            throw KeyError.generateFailed(err?.takeRetainedValue()._code ?? -1)
+        guard let key = SecKeyCreateRandomKey(attrs as CFDictionary, nil) else {
+            throw KeyError.generateFailed
         }
         privateKey = key
         guard let pub = SecKeyCopyPublicKey(key) else {
-            throw KeyError.generateFailed(-2)
+            throw KeyError.generateFailed
         }
         publicKey = pub
     }
 
     /// 未压缩点：04 ‖ X ‖ Y（65 字节）
     func publicKeyHex() throws -> String {
-        var err: Unmanaged<CFError>?
-        guard let data = SecKeyCopyExternalRepresentation(publicKey, &err) as Data? else {
-            throw KeyError.exportFailed(err?.takeRetainedValue()._code ?? -1)
-        }
-        return data.map { String(format: "%02x", $0) }.joined()
+        let bytes = try publicKeyBytes()
+        return bytes.map { String(format: "%02x", $0) }.joined()
     }
 
     /// 原始 65 字节
     func publicKeyBytes() throws -> [UInt8] {
-        var err: Unmanaged<CFError>?
-        guard let data = SecKeyCopyExternalRepresentation(publicKey, &err) as Data? else {
-            throw KeyError.exportFailed(err?.takeRetainedValue()._code ?? -1)
+        guard let data = SecKeyCopyExternalRepresentation(publicKey, nil) as Data? else {
+            throw KeyError.exportFailed
         }
         return [UInt8](data)
-    }
-}
-
-private extension CFError {
-    /// CFError 的 domain/code 只用于日志，取整数码即可
-    var _code: OSStatus {
-        OSStatus((self as Error).code)
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 /// 数字钥匙认证链的 BLE payload 构造，逐行对齐
 /// uaes_sdk_pack.bin → classes38.dex → com.uaes.key.core.CommandCenter

@@ -12,9 +12,16 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+# 同一分支只保留最新一次，避免多次 push 抢同一个 macOS 池
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: macos-15
+    # macos-15 公共池排队严重（连续两次 15 分钟被清出队列），
+    # macos-14 容量更大且自带 Xcode 16，能读 objectVersion 77 的工程
+    runs-on: macos-14
     timeout-minutes: 40
 
     steps:
@@ -51,6 +58,8 @@ jobs:
           ls -lh FanzicheKey-unsigned.ipa
 
       - name: Build for simulator
+        # 截图只是附加价值，失败不阻塞 IPA 产出
+        continue-on-error: true
         run: |
           set -o pipefail
           xcodebuild \
