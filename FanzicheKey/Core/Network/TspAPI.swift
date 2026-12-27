@@ -109,6 +109,11 @@ struct TspAPI: Sendable {
         try await client.requestEnvelope(Endpoints.TSP.getSimpleVehicleInfo, body: request)
     }
 
+    /// Java: wakeupVehicle(@Body VinRequest) —— car/mno/wakeup
+    func wakeupVehicle(_ request: VinRequest) async throws -> JSONValue {
+        try await client.requestEnvelope(Endpoints.TSP.wakeupVehicle, body: request)
+    }
+
     /// Java: getVehicleDetail(@Body VinRequest)
     func getVehicleDetail(_ request: VinRequest) async throws -> VehicleInfo {
         try await client.requestEnvelope(Endpoints.TSP.getVehicleDetail, body: request)

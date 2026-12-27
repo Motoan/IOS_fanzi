@@ -119,6 +119,9 @@ enum Endpoints {
         static let getVehicleCommandResult = APIEndpoint(
             service: .tsp, path: "cvcc/controlDetail/vcResult",
             method: .get, encoding: .query, queryKeys: ["clientId", "eventId"])
+        /// 唤醒车机（T-BOX 浅睡时远控会报 700618，源端先唤醒再重试）
+        static let wakeupVehicle = APIEndpoint(
+            service: .tsp, path: "car/mno/wakeup", method: .post, encoding: .json)
         static let postVehicleCommand = APIEndpoint(
             service: .tsp, path: "cvcc/controlDetail/{command_type}",
             method: .post, encoding: .json, pathKeys: ["command_type"])

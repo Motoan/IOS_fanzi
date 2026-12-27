@@ -47,8 +47,21 @@ struct VehicleService: Sendable {
         credentials.vin = vin
         client.credentials = credentials
 
-        let submitted = try await TspAPI(client: client)
-            .postVehicleCommand(commandType: command.commandType, body: body)
+        let api = TspAPI(client: client)
+        var submitted: CommandSubmitResponse
+        do {
+            submitted = try await api.postVehicleCommand(commandType: command.commandType, body: body)
+        } catch let APIError.business(code, message) where code == 700618 || code == 700617 {
+            // 车机在浅睡/版本中心数据未就绪：先唤醒，等 5 秒再下发一次
+            RLog("下发命中 \(code) \(message ?? "")，先唤醒车辆再重试")
+            _ = try? await api.wakeupVehicle(VinRequest(vin: vin))
+            try await Task.sleep(nanoseconds: 5_000_000_000)
+            let retryBody = CommandRequest(clientId: clientId,
+                                           timestamp: Int64(Date().timeIntervalSince1970 * 1000),
+                                           application: application,
+                                           needSendMsg: body.needSendMsg)
+            submitted = try await api.postVehicleCommand(commandType: command.commandType, body: retryBody)
+        }
         guard let eventId = submitted.eventId, !eventId.isEmpty else {
             throw VehicleError.submitFailed("下发未返回 eventId")
         }
