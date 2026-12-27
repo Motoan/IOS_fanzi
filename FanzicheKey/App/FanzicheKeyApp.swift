@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 @main
 struct FanzicheKeyApp: App {
@@ -9,6 +10,9 @@ struct FanzicheKeyApp: App {
             RootView()
                 .environmentObject(session)
                 .preferredColorScheme(.dark)
+                .onOpenURL { url in
+                    session.handle(url: url)
+                }
         }
     }
 }
@@ -47,9 +51,36 @@ final class AppSession: ObservableObject {
         vehicles.first(where: { $0.vin == currentVin }) ?? vehicles.first
     }
 
+    // MARK: 车模外观
+
+    /// 用户选定的车色（安卓「车模车身色」可自选并记住）
+    @Published var paintColor: String = UserDefaults.standard.string(forKey: "paintColor") ?? ""
+
+    var vehicleAssetName: String {
+        VehicleSkin.assetName(modelName: currentVehicle?.saleModelName, paintColor: paintColor)
+    }
+
+    func setPaintColor(_ name: String) {
+        paintColor = name
+        UserDefaults.standard.set(name, forKey: "paintColor")
+    }
+
+    /// 多车账号切换当前车辆（安卓「切换车辆 / 当前车辆」）
+    func switchVehicle(_ vin: String) async {
+        guard !vin.isEmpty, vin != currentVin else { return }
+        currentVin = vin
+        var credentials = APIClient.shared.credentials
+        credentials.vin = vin
+        APIClient.shared.credentials = credentials
+        RLog("切换车辆 vin=\(vin.suffix(6))")
+        await refreshStatus()
+    }
+
     // MARK: 车况 / 远控
 
     @Published var snapshot = HomeSnapshot()
+    /// 最近一次 getEntireCarInfo 原始车况（充电上限等字段只有原始模型里才有）
+    @Published var rawStatus: VehicleStatus?
     @Published var statusError: String?
     @Published var commandBusy = false
     @Published var toast: String?
@@ -62,6 +93,8 @@ final class AppSession: ObservableObject {
         do {
             let status = try await vehicleService.status(vin: vin)
             snapshot = HomeSnapshot(status: status)
+            rawStatus = status
+            syncWidget()
             statusError = nil
             lastRefresh = Date()
             if !silent {
@@ -89,8 +122,37 @@ final class AppSession: ObservableObject {
         }
     }
 
-    func handleQuickAction(_ action: QuickAction) async {
+    // MARK: 桌面小组件 / URL Scheme
+
+    /// 把最新车况写进共享域，供 4×2 小组件展示
+    private func syncWidget() {
+        let defaults = UserDefaults(suiteName: "group.com.fanzi.fanzichekey") ?? .standard
+        defaults.set(snapshot.batteryPercent, forKey: "widget.soc")
+        defaults.set(snapshot.rangeKm, forKey: "widget.range")
+        defaults.set(snapshot.lockStateText == "已锁", forKey: "widget.locked")
+        defaults.set(snapshot.onlineText == "在线", forKey: "widget.online")
+        defaults.set(vehicleAssetName, forKey: "widget.carAsset")
+        defaults.set(UserDefaults.standard.string(forKey: "appearanceTheme") ?? "氛围光",
+                     forKey: "widget.skin")
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// 小组件与外部唤起：fanziche://lock | unlock | seek | trunk | refresh
+    func handle(url: URL) {
+        guard url.scheme == "fanziche" else { return }
+        let action = url.host ?? ""
+        RLog("URL 唤起 action=\(action)")
         switch action {
+        case "lock": Task { await run(.lock) }
+        case "unlock": Task { await run(.unlock) }
+        case "seek": Task { await run(.seek(start: true, durationSeconds: 10)) }
+        case "trunk": Task { await run(.silentUnlockTrunk(value: 1)) }
+        case "refresh": Task { await refreshStatus() }
+        default: break
+        }
+    }
+
+    func handleQuickAction(_ action: QuickAction) async {        switch action {
         case .lock: await run(.lock)
         case .unlock: await run(.unlock)
         case .window: await run(.window(action: .vent))

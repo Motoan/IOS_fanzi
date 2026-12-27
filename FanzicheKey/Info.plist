@@ -58,5 +58,16 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用于把调试日志发送到局域网内的开发机，便于真机验证蓝牙钥匙流程</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.fanzi.fanzichekey</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>fanziche</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

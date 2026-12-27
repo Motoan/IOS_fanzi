@@ -3,11 +3,14 @@ import SwiftUI
 /// 根视图：登录态分流
 struct RootView: View {
     @EnvironmentObject private var session: AppSession
+    /// 外观主题变化时重建视图树，让三套皮肤立刻生效
+    @AppStorage("appearanceTheme") private var themeRaw = "氛围光"
 
     var body: some View {
         Group {
             if session.isLoggedIn {
                 MainTabView()
+                    .id(themeRaw)
             } else {
                 LoginView()
             }
@@ -21,6 +24,12 @@ enum AppRoute: Hashable {
     case battery
     case mileage
     case smartTravel
+    case remotePanel
+    case charge
+    case location
+    case community
+    case feedback
+    case license
 }
 
 struct MainTabView: View {
@@ -33,6 +42,7 @@ struct MainTabView: View {
         NavigationStack(path: $path) {
             HomeDashboardView(
                 snapshot: session.snapshot,
+                vehicleImageName: session.vehicleAssetName,
                 onQuickAction: { action in
                     Task { await session.handleQuickAction(action) }
                 },
@@ -40,7 +50,13 @@ struct MainTabView: View {
                 onOpenBleKey: { path.append(.bleKeyConsole) },
                 onOpenBattery: { path.append(.battery) },
                 onOpenMileage: { path.append(.mileage) },
-                onOpenSmartTravel: { path.append(.smartTravel) }
+                onOpenSmartTravel: { path.append(.smartTravel) },
+                onOpenRemotePanel: { path.append(.remotePanel) },
+                onOpenCharge: { path.append(.charge) },
+                onOpenLocation: { path.append(.location) },
+                onOpenCommunity: { path.append(.community) },
+                onOpenFeedback: { path.append(.feedback) },
+                onOpenLicense: { path.append(.license) }
             )
             .refreshable { await session.refreshStatus() }
             .task {
@@ -61,6 +77,12 @@ struct MainTabView: View {
                 case .battery: BatteryView()
                 case .mileage: MileageView()
                 case .smartTravel: SmartTravelView()
+                case .remotePanel: RemotePanelView()
+                case .charge: ChargeControlView()
+                case .location: VehicleLocationView()
+                case .community: CommunityView()
+                case .feedback: FeedbackView()
+                case .license: LicenseView()
                 }
             }
         }

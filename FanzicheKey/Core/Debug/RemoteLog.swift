@@ -54,6 +54,14 @@ final class RemoteLog {
         lock.unlock()
     }
 
+    /// 导出当前未上报的日志文本（诊断上报用）
+    func exportText() -> String {
+        lock.lock()
+        let text = pending.joined(separator: "\n")
+        lock.unlock()
+        return text.isEmpty ? "(暂无本地日志)" : text
+    }
+
     private func flush() {
         lock.lock()
         guard !pending.isEmpty, !flushing else {

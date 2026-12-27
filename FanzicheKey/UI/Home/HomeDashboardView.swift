@@ -88,12 +88,19 @@ struct HomeDashboardView: View {
     var onOpenBattery: () -> Void = {}
     var onOpenMileage: () -> Void = {}
     var onOpenSmartTravel: () -> Void = {}
+    var onOpenRemotePanel: () -> Void = {}
+    var onOpenCharge: () -> Void = {}
+    var onOpenLocation: () -> Void = {}
+    var onOpenCommunity: () -> Void = {}
+    var onOpenFeedback: () -> Void = {}
+    var onOpenLicense: () -> Void = {}
 
     @State private var showMoreCards = true
     @State private var showHealth = false
     @State private var showSeat = false
     @State private var showRename = false
     @State private var confirmText: String?
+    @AppStorage("vehicleNickname") private var savedNickname = ""
     @State private var vehicleName = "飞凡汽车 F7"
 
     var body: some View {
@@ -161,7 +168,10 @@ struct HomeDashboardView: View {
                     isPresented: $showRename,
                     initialName: vehicleName
                 ) { newName in
-                    if !newName.isEmpty { vehicleName = newName }
+                    if !newName.isEmpty {
+                        vehicleName = newName
+                        savedNickname = newName
+                    }
                 }
             }
         }
@@ -211,7 +221,9 @@ struct HomeDashboardView: View {
             }
             .foregroundStyle(Theme.Palette.textOnDark)
         }
-        .onAppear { vehicleName = snapshot.brandLine }
+        .onAppear {
+            vehicleName = savedNickname.isEmpty ? snapshot.brandLine : savedNickname
+        }
     }
 
     // MARK: 续航 + 电量
@@ -570,9 +582,23 @@ struct HomeDashboardView: View {
     // MARK: 里程统计 / 智慧出行
 
     private var quickLinksRow: some View {
-        HStack(spacing: Theme.Spacing.cardGap) {
-            quickLink(title: "里程统计", action: onOpenMileage)
-            quickLink(title: "智慧出行", action: onOpenSmartTravel)
+        let columns = [GridItem(.flexible(), spacing: Theme.Spacing.cardGap),
+                       GridItem(.flexible(), spacing: Theme.Spacing.cardGap),
+                       GridItem(.flexible(), spacing: Theme.Spacing.cardGap)]
+        let entries: [QuickLinkEntry] = [
+            QuickLinkEntry(id: 0, title: "远程控车", action: onOpenRemotePanel),
+            QuickLinkEntry(id: 1, title: "充电", action: onOpenCharge),
+            QuickLinkEntry(id: 2, title: "车辆位置", action: onOpenLocation),
+            QuickLinkEntry(id: 3, title: "里程统计", action: onOpenMileage),
+            QuickLinkEntry(id: 4, title: "智慧出行", action: onOpenSmartTravel),
+            QuickLinkEntry(id: 5, title: "升级计划", action: onOpenCommunity),
+            QuickLinkEntry(id: 6, title: "反馈沟通", action: onOpenFeedback),
+            QuickLinkEntry(id: 7, title: "授权状态", action: onOpenLicense)
+        ]
+        return LazyVGrid(columns: columns, spacing: Theme.Spacing.cardGap) {
+            ForEach(entries) { entry in
+                quickLink(title: entry.title, action: entry.action)
+            }
         }
     }
 
@@ -621,6 +647,13 @@ struct HomeDashboardView: View {
 }
 
 // MARK: - 快捷控车动作
+
+/// 首页底部功能入口（远程控车/充电/位置/里程/出行/社区/反馈/授权）
+struct QuickLinkEntry: Identifiable {
+    let id: Int
+    let title: String
+    let action: () -> Void
+}
 
 enum QuickAction: String, CaseIterable, Identifiable {
     case lock, window, tailgate, findCar, unlock, rearDefrost, seat, passiveEntry

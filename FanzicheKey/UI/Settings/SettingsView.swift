@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - 设置页
 //
@@ -36,6 +37,7 @@ enum AppearanceTheme: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var session: AppSession
 
     @AppStorage("appearanceTheme") private var themeRaw: String = AppearanceTheme.ambient.rawValue
     @AppStorage("carColorMode") private var carColorMode: String = "自动跟随车辆颜色"
@@ -58,8 +60,241 @@ struct SettingsView: View {
             appearanceCard
             carColorCard
             vipCard
+            preferenceCard
             GroupLabel(text: "钥匙与服务")
             keyServicesCard
+            GroupLabel(text: "车控与增值")
+            servicesCard
+            GroupLabel(text: "诊断")
+            diagCard
+        }
+        .task { await loadLicense() }
+        .confirmationDialog("切换车辆", isPresented: $showVehiclePicker, titleVisibility: .hidden) {
+            ForEach(session.vehicles) { vehicle in
+                Button(vehicle.displayName + " · " + String(vehicle.vin.suffix(6))) {
+                    Task { await session.switchVehicle(vehicle.vin) }
+                }
+            }
+            Button("取消", role: .cancel) {}
+        }
+    }
+
+    // MARK: 偏好设置
+
+    @AppStorage("autoWakeOnLaunch") private var autoWake = true
+    @AppStorage("mapAppChoice") private var mapApp = "标准地图"
+    @AppStorage("widgetRefreshMinutes") private var widgetRefresh = "30分"
+
+    @State private var license: LicenseStatus?
+    @State private var showVehiclePicker = false
+
+    private var preferenceCard: some View {
+        CardBox(padding: 16) {
+            VStack(spacing: 0) {
+                SettingRow(symbol: "car.2.fill", symbolTint: Light.blue,
+                           title: "当前车辆",
+                           subtitle: "账号下共 \(session.vehicles.count) 辆 · 点击切换") {
+                    Button(session.currentVehicle?.displayName ?? "未绑定") {
+                        showVehiclePicker = true
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(Light.blue)
+                }
+                HairLine()
+                SettingRow(symbol: "sunrise", symbolTint: Light.warn,
+                           title: "进入 App 自动唤醒车辆",
+                           subtitle: "开启后打开或切回 App 时自动唤醒休眠车辆拉取最新车况") {
+                    Toggle("", isOn: $autoWake)
+                        .labelsHidden()
+                        .tint(Light.green)
+                }
+                HairLine()
+                SettingRow(symbol: "map", symbolTint: Light.blue,
+                           title: "导航地图应用",
+                           subtitle: "车辆位置页「步行寻车 / 驾车前往」使用的默认地图") {
+                    Button(mapApp) { cycleMapApp() }
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(Light.blue)
+                }
+                HairLine()
+                SettingRow(symbol: "square.grid.2x2", symbolTint: Light.title,
+                           title: "桌面小组件定时刷新",
+                           subtitle: "4×2 小组件自动跟随当前皮肤，夜间非充电时静默省电") {
+                    Button(widgetRefresh) { cycleWidgetRefresh() }
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(Light.blue)
+                }
+            }
+        }
+    }
+
+    private func cycleMapApp() {
+        let options = ["标准地图", "高德地图", "百度地图"]
+        let index = options.firstIndex(of: mapApp) ?? 0
+        mapApp = options[(index + 1) % options.count]
+    }
+
+    private func cycleWidgetRefresh() {
+        let options = ["15分", "30分", "60分"]
+        let index = options.firstIndex(of: widgetRefresh) ?? 1
+        widgetRefresh = options[(index + 1) % options.count]
+    }
+
+    private func loadLicense() async {
+        guard let vin = session.currentVin else { return }
+        let body = LicenseReportRequest(phone: session.userPhone,
+                                        vin: vin,
+                                        vehicleName: session.currentVehicle?.displayName,
+                                        deviceId: APIClient.shared.credentials.deviceId,
+                                        deviceModel: "iPhone",
+                                        androidVersion: nil,
+                                        appVersion: "1.6.2",
+                                        bleKeySynced: nil,
+                                        bleBonded: nil,
+                                        bleAuthenticated: nil,
+                                        companionAssociated: nil,
+                                        batteryOptIgnored: nil,
+                                        bleLastStatus: session.bleState,
+                                        modelId: session.currentVehicle?.modelId,
+                                        paintColor: session.paintColor,
+                                        paintColorCode: nil,
+                                        customNickname: nil,
+                                        bleCalibrated: (UserDefaults.standard.integer(forKey: "rssiDriver") != 0),
+                                        bleDriverRssi: nil,
+                                        bleRearRssi: nil,
+                                        bleWalkAwayRssi: nil,
+                                        bleUnlockLevel: UserDefaults.standard.integer(forKey: "unlockLevel"),
+                                        bleLockLevel: UserDefaults.standard.integer(forKey: "lockLevel"),
+                                        bleCloseThresholdDbm: nil,
+                                        bleLockThresholdDbm: nil,
+                                        bleLastRssi: nil,
+                                        blePersonalizedBits: nil,
+                                        event: "settings")
+        license = try? await KeyGateway.shared.report(body)
+    }
+
+    // MARK: 车控与增值入口
+
+    private var servicesCard: some View {
+        CardBox(padding: 16) {
+            VStack(spacing: 0) {
+                NavigationLink { PassiveEntryView() } label: {
+                    linkRow(symbol: "figure.walk.motion", tint: Light.green,
+                            title: "无感解锁与距离标定",
+                            subtitle: "靠近自动解锁 / 离开自动锁车 / 三点 RSSI 采集 5 档")
+                }
+                .buttonStyle(.plain)
+                HairLine()
+                NavigationLink { RemotePanelView() } label: {
+                    linkRow(symbol: "slider.horizontal.3", tint: Light.blue,
+                            title: "远程控车面板",
+                            subtitle: "空调、座椅、方向盘、遮阳帘、车窗四态")
+                }
+                .buttonStyle(.plain)
+                HairLine()
+                NavigationLink { ChargeControlView() } label: {
+                    linkRow(symbol: "bolt.car.fill", tint: Light.green,
+                            title: "充电控制",
+                            subtitle: "开始/停止充电、目标上限 80/90/100%")
+                }
+                .buttonStyle(.plain)
+                HairLine()
+                NavigationLink { VehicleLocationView() } label: {
+                    linkRow(symbol: "map", tint: Light.blue,
+                            title: "车辆位置与导航",
+                            subtitle: "步行寻车 / 驾车前往")
+                }
+                .buttonStyle(.plain)
+                HairLine()
+                NavigationLink { CommunityView() } label: {
+                    linkRow(symbol: "list.bullet.rectangle", tint: Light.title,
+                            title: "升级计划与需求投票",
+                            subtitle: "提交需求、为车友投票")
+                }
+                .buttonStyle(.plain)
+                HairLine()
+                NavigationLink { FeedbackView() } label: {
+                    linkRow(symbol: "bubble.left.and.bubble.right", tint: Light.warn,
+                            title: "反馈与作者沟通",
+                            subtitle: "一对一留言、Bug 反馈")
+                }
+                .buttonStyle(.plain)
+                HairLine()
+                NavigationLink { LicenseView() } label: {
+                    linkRow(symbol: "checkmark.seal", tint: Light.goldEnd,
+                            title: "授权与付费",
+                            subtitle: "试用期、过渡期领取、付款核对")
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func linkRow(symbol: String, tint: Color, title: String, subtitle: String) -> some View {
+        SettingRow(symbol: symbol, symbolTint: tint, symbolFill: tint.opacity(0.10),
+                   title: title, subtitle: subtitle) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(Light.caption.opacity(0.7))
+        }
+    }
+
+    // MARK: 诊断
+
+    private var diagCard: some View {
+        CardBox(padding: 16) {
+            VStack(spacing: 0) {
+                SettingRow(symbol: "stethoscope", symbolTint: Light.title,
+                           title: "诊断日志",
+                           subtitle: diagHint) {
+                    Button("上传") { Task { await uploadDiag() } }
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(Light.blue)
+                }
+                HairLine()
+                SettingRow(symbol: "rectangle.portrait.and.arrow.right", symbolTint: Light.warn,
+                           title: "退出登录",
+                           subtitle: "退出后将清除本地加密保存的 Token 与当前车辆选择") {
+                    Button("退出") { session.logout(); dismiss() }
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(Light.warn)
+                }
+            }
+        }
+    }
+
+    @State private var diagHint: String = "加密上报到作者后台，便于定位问题"
+
+    private func uploadDiag() async {
+        guard let vin = session.currentVin else {
+            diagHint = "尚未选择车辆"
+            return
+        }
+        diagHint = "上传中…"
+        let body = DiagLogRequest(phone: session.userPhone,
+                                  vin: vin,
+                                  deviceId: APIClient.shared.credentials.deviceId,
+                                  deviceModel: "iPhone",
+                                  androidVersion: nil,
+                                  appVersion: "1.6.2",
+                                  trigger: "manual",
+                                  bleKeySynced: nil,
+                                  bleBonded: nil,
+                                  bleAuthenticated: nil,
+                                  companionAssociated: nil,
+                                  batteryOptIgnored: nil,
+                                  statusSummary: "\(session.snapshot.lockStateText) · \(session.snapshot.batteryPercent)% · \(session.bleState)",
+                                  logText: RemoteLog.shared.exportText(),
+                                  privilegeCodes: nil,
+                                  modelId: session.currentVehicle?.modelId,
+                                  paintColor: session.paintColor,
+                                  paintColorCode: nil,
+                                  customNickname: nil)
+        do {
+            _ = try await KeyGateway.shared.diagLog(body)
+            diagHint = "诊断日志已加密上传到后台"
+        } catch {
+            diagHint = "上传失败：\(error.localizedDescription)"
         }
     }
 
@@ -153,7 +388,7 @@ struct SettingsView: View {
                             .foregroundColor(Light.caption)
                     }
                     Spacer(minLength: 8)
-                    CarThumbnail()
+                    CarThumbnail(assetName: session.vehicleAssetName)
                         .frame(width: 96, height: 44)
                 }
 
@@ -179,8 +414,9 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.plain)
                 .confirmationDialog("车模车身色", isPresented: $showCarColorMenu, titleVisibility: .hidden) {
-                    ForEach(["自动跟随车辆颜色", "极地白", "星际灰", "苍穹蓝", "珠光黑"], id: \.self) { item in
-                        Button(item) { carColorMode = item }
+                    Button("自动跟随车辆颜色") { session.setPaintColor("") }
+                    ForEach(VehicleSkin.colorOptions(modelName: session.currentVehicle?.saleModelName), id: \.asset) { item in
+                        Button(item.label) { session.setPaintColor(item.label) }
                     }
                     Button("取消", role: .cancel) {}
                 }
@@ -206,7 +442,7 @@ struct SettingsView: View {
                         Text("凡凡车控 尊享车主")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundColor(.white)
-                        Text("账号 15927288790")
+                        Text("账号 \(session.userPhone.isEmpty ? "未绑定" : session.userPhone)")
                             .font(.system(size: 12))
                             .foregroundColor(Color.white.opacity(0.78))
                     }
@@ -216,7 +452,7 @@ struct SettingsView: View {
                     Circle()
                         .fill(Color(hex: 0xE8D9B4))
                         .frame(width: 5, height: 5)
-                    Text("永久尊享 VIP")
+                    Text(vipBadgeText)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(Color(hex: 0x3A2C10))
                 }
@@ -226,9 +462,9 @@ struct SettingsView: View {
             }
 
             VStack(spacing: 0) {
-                vipRow("付费状态", "已付费 · 尊享会员")
-                vipRow("有效期（绑定车架号）", "永久有效")
-                vipRow("绑定车架号", "LSJWM4093PS066382", valueColor: Color.white.opacity(0.82))
+                vipRow("付费状态", vipPaidText)
+                vipRow("有效期（绑定车架号）", vipExpiryText)
+                vipRow("绑定车架号", session.currentVin ?? "未绑定", valueColor: Color.white.opacity(0.82))
             }
             .padding(.top, 18)
 
@@ -256,8 +492,31 @@ struct SettingsView: View {
         )
     }
 
-    private func vipRow(_ key: String, _ value: String, valueColor: Color = .white) -> some View {
-        HStack {
+    /// 授权徽标（右上角胶囊）
+    private var vipBadgeText: String {
+        if license?.isPaid == true { return "永久尊享 VIP" }
+        if license?.allowed == true { return "体验试用中" }
+        return "未付费（试用版）"
+    }
+
+    private var vipPaidText: String {
+        if license?.isPaid == true { return license?.status ?? "已付费 · 尊享会员" }
+        if license?.allowed == true { return "体验试用中" }
+        return "未付费（试用版）"
+    }
+
+    private var vipExpiryText: String {
+        guard let expires = license?.expiresAt, expires > 0 else {
+            return license == nil ? "未查询" : "永久有效"
+        }
+        let date = Date(timeIntervalSince1970: TimeInterval(expires) / 1000)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        return formatter.string(from: date)
+    }
+
+    private func vipRow(_ key: String, _ value: String, valueColor: Color = .white) -> some View {        HStack {
             Text(key)
                 .font(.system(size: 13))
                 .foregroundColor(Color.white.opacity(0.62))
@@ -309,14 +568,22 @@ struct SettingsView: View {
     }
 }
 
-/// 设置页右下角的小车缩略图（服务端下发车模未就位时的本地占位）
+/// 设置页右下角的小车缩略图（真实车模资源，来自 APK drawable-nodpi）
 struct CarThumbnail: View {
+    var assetName: String = "car_f7_white"
+
     var body: some View {
         ZStack {
-            Image(systemName: "car.side.fill")
-                .resizable()
-                .scaledToFit()
-                .foregroundColor(Color(hex: 0xC9B49A))
+            if UIImage(named: assetName) != nil {
+                Image(assetName)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Image(systemName: "car.side.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundColor(Color(hex: 0xC9B49A))
+            }
             Ellipse()
                 .fill(Color.black.opacity(0.08))
                 .frame(height: 5)
