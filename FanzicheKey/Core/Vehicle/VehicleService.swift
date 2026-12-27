@@ -51,7 +51,7 @@ struct VehicleService: Sendable {
         let api = TspAPI(client: client)
         var submitted: CommandSubmitResponse
         do {
-            submitted = try await api.postVehicleCommand(commandType: command.commandType, body: body)
+            submitted = try await submitWithLogging(api: api, command: command, body: body)
         } catch let APIError.business(code, message) where code == 700618 || code == 700617 {
             // 车机在浅睡/版本中心数据未就绪：先唤醒，等 5 秒再下发一次
             RLog("下发命中 \(code) \(message ?? "")，先唤醒车辆再重试")
@@ -66,7 +66,7 @@ struct VehicleService: Sendable {
                                            timestamp: Int64(Date().timeIntervalSince1970 * 1000),
                                            application: application,
                                            needSendMsg: body.needSendMsg)
-            submitted = try await api.postVehicleCommand(commandType: command.commandType, body: retryBody)
+            submitted = try await submitWithLogging(api: api, command: command, body: retryBody)
         }
         guard let eventId = submitted.eventId, !eventId.isEmpty else {
             throw VehicleError.submitFailed("下发未返回 eventId")
@@ -76,12 +76,60 @@ struct VehicleService: Sendable {
         return try await poll(clientId: clientId, eventId: eventId, name: command.displayName)
     }
 
+    // MARK: 下发（带原始请求 / 回执日志，便于对照安卓抓包定位 700618）
+
+    private func submitWithLogging(api: TspAPI,
+                                   command: VehicleCommand,
+                                   body: CommandRequest) async throws -> CommandSubmitResponse {
+        RLog("远控下发 \(command.commandType) req=\(Self.describe(body))")
+        let json = try await client.requestJSONValue(Endpoints.TSP.postVehicleCommand,
+                                                     body: body,
+                                                     pathParameters: ["command_type": command.commandType])
+        let raw = Self.describe(json)
+        RLog("远控回执 \(command.commandType) raw=\(String(raw.prefix(400)))")
+
+        let code = Int(json["code"]?.intValue ?? -1)
+        let message = json["message"]?.lenientString
+        guard code == 200 else {
+            throw APIError.business(code: code, message: message)
+        }
+        let eventId = json["data"]?["eventId"]?.lenientString
+        if eventId == nil || eventId?.isEmpty == true {
+            RLog("远控回执缺少 eventId，data keys=\(json["data"]?.objectKeys.joined(separator: ",") ?? "nil")")
+        }
+        return CommandSubmitResponse(eventId: eventId)
+    }
+
+    private static func describe<T: Encodable>(_ value: T) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(value),
+              let text = String(data: data, encoding: .utf8) else { return "<encode failed>" }
+        return text
+    }
+
     private func poll(clientId: String, eventId: String, name: String) async throws -> String {
         var lastMessage = ""
         for attempt in 1...20 {
             try await Task.sleep(nanoseconds: 1_500_000_000)
-            let result = try await TspAPI(client: client)
-                .getVehicleCommandResult(clientId: clientId, eventId: eventId)
+            let json = try await client.requestJSONValue(Endpoints.TSP.getVehicleCommandResult,
+                                                         query: [("clientId", clientId),
+                                                                 ("eventId", eventId)])
+            if attempt <= 3 {
+                RLog("指令结果 #\(attempt) \(name) raw=\(String(Self.describe(json).prefix(400)))")
+            }
+            let envelopeCode = Int(json["code"]?.intValue ?? -1)
+            guard envelopeCode == 200 else {
+                throw APIError.business(code: envelopeCode,
+                                        message: json["message"]?.lenientString)
+            }
+            let result: CommandResultResponse
+            do {
+                let data = try JSONEncoder().encode(json["data"] ?? .null)
+                result = try JSONDecoder().decode(CommandResultResponse.self, from: data)
+            } catch {
+                throw APIError.decoding(error)
+            }
 
             let content = result.status.controlResult
             let state = content?.state
