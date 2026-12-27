@@ -226,6 +226,18 @@ extension DigitalKeyPeripheral: CBPeripheralDelegate {
                     self.lastMessage = "RX msg=\(resp.messageId) cmd=\(resp.commandId) " +
                         (resp.checksumValid ? "CRC-OK" : "CRC-BAD")
                     RLog("RX frame msg=\(resp.messageId) cmd=\(resp.commandId) crc=\(resp.checksumValid) payload=\(resp.payload.map { String(format: "%02x", $0) }.joined())")
+
+                    // 无云端钥匙时的最小握手：ICCE 版本协商不依赖 ks，
+                    // 不回这帧车端会在约 3 秒后主动断开。
+                    if self.authSession == nil,
+                       resp.messageId == 0x02, resp.commandId == 0x08 {
+                        let reply = BleFrame.Request(messageId: 0x02, commandId: 0x08,
+                                                     payload: AuthPayloads.icceVersionResponse(),
+                                                     isEncrypted: false, isRequest: false)
+                        self.send(reply)
+                        RLog("ICCE version replied (no-key mode)")
+                    }
+
                     // 认证链 / 移动终端信息：交给会话层生成回包，并沿用已经协商出的 k2
                     if let auth = self.authSession,
                        let reply = try? auth.handle(resp) {

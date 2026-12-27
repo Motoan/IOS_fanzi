@@ -83,6 +83,29 @@ enum AuthPayloads {
         return body
     }
 
+    // MARK: - 0x02 / 0x08  ICCE 版本协商（车端连上后第一个请求）
+
+    /// 车端发出 `msg=0x02 cmd=0x08`，payload 形如 `01 04 08 08 10 48`
+    /// （TLV 01，4 字节）→ 解析成 hex 串 "08081048"，前 4 位是车端软件版本，
+    /// 后 4 位是车端支持的 ICCE 版本列表。
+    ///
+    /// App 必须回自己的 ICCE 版本，否则车端等不到响应会在 3 秒后主动断开
+    /// （真机实测：21:12:52 收到 0208，21:12:55 disconnected）。
+    ///
+    /// 对齐 DigitalKeySDK#responseICCESync → CommandCenter#createObtainPhoneICCECmd：
+    /// ```java
+    /// byte[] t0 = d.b.a((byte) 0);                       // TLV(00, [0x00])
+    /// String body = HexUtils.encodeHexString(t0)          // "000100"
+    ///             + c.a((byte) 1, str);                  // TLV(01, versionBytes)
+    /// initRequestBodyBasicInfo(CMD_MSG_ID_02, CMD_COMMAND_ID_08, false, false, false, body);
+    /// ```
+    /// `Constants.SDK_ICCE_VERSION = "0100"`
+    static func icceVersionResponse(versionHex: String = "0100") -> [UInt8] {
+        var body: [UInt8] = [0x00, 0x01, 0x00]
+        body += tlvField(0x01, nil, hexBytes(versionHex))
+        return body
+    }
+
     // MARK: - K1 下发（主机厂自定义业务通道 msg 0x80）
 
     /// Step1：下发 pk1 + sp01

@@ -50,6 +50,12 @@ final class DigitalKeyAuthSession {
         switch (resp.messageId, resp.commandId) {
         case (0x01, 0x01):
             return try handleGetProcessDataRequest(resp.payload)
+        case (0x02, 0x08):
+            // ICCE 版本协商：车端连上后第一个请求。不回会在约 3 秒后断开
+            RLog("ICCE version request, raw=\(resp.payload.map { String(format: "%02x", $0) }.joined())")
+            return BleFrame.Request(messageId: 0x02, commandId: 0x08,
+                                    payload: AuthPayloads.icceVersionResponse(),
+                                    isEncrypted: false, isRequest: false)
         case (0x02, 0x06):
             return mobileTerminalResponse()
         case (0x80, 0x01):
