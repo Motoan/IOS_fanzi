@@ -1,0 +1,89 @@
+workflows:
+  ios-unsigned:
+    name: iOS Unsigned Build
+    # mac_mini_m2 比 GitHub 免费 macOS 池稳定得多，基本不排队
+    # 免费额度 500 分钟/月，m2 机器按 2 倍分钟计费
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: latest
+      vars:
+        XCODE_PROJECT: "FanzicheKey.xcodeproj"
+        XCODE_SCHEME: "FanzicheKey"
+
+    scripts:
+      - name: Show toolchain
+        script: |
+          xcodebuild -version
+          swift --version
+
+      - name: Verify AES implementation
+        # 纯 Swift AES 自检：FIPS-197 标准向量 + 真机抓包向量
+        # 失败就停，不用等整包编译
+        script: |
+          set -e
+          swiftc FanzicheKey/Core/Crypto/AES128CBC.swift Tests/AESVectors.swift -o /tmp/aesv
+          /tmp/aesv
+
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen || brew upgrade xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        # 用 project.yml 现场生成，不依赖仓库里 Xcode16 格式的 pbxproj
+        script: |
+          xcodegen generate --spec project.yml
+          ls -la
+
+      - name: Build unsigned IPA
+        script: |
+          set -o pipefail
+          xcodebuild \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build_device.log | tail -60
+
+      - name: Package IPA
+        script: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          echo "APP=$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qr FanzicheKey-unsigned.ipa Payload
+          ls -lh FanzicheKey-unsigned.ipa
+
+      - name: Build simulator and screenshot
+        continue-on-error: true
+        script: |
+          set -o pipefail
+          xcodebuild \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build_sim \
+            CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee build_sim.log | tail -30
+          DEV=$(xcrun simctl list devices available | grep -m1 "iPhone" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          xcrun simctl boot "$DEV" || true
+          sleep 15
+          SIMAPP=$(find build_sim/Build/Products/Debug-iphonesimulator -maxdepth 1 -name "*.app" | head -1)
+          xcrun simctl install "$DEV" "$SIMAPP" || true
+          xcrun simctl launch "$DEV" com.fanzi.fanzichekey || true
+          sleep 8
+          xcrun simctl io "$DEV" screenshot home.png || true
+          ls -lh home.png || true
+
+    artifacts:
+      - FanzicheKey-unsigned.ipa
+      - home.png
+      - build_device.log
+      - build_sim.log
