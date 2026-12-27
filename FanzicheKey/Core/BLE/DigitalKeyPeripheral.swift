@@ -40,6 +40,10 @@ final class DigitalKeyPeripheral: NSObject, ObservableObject {
     override init() {
         super.init()
         central = CBCentralManager(delegate: self, queue: .main)
+        // 内置真机抓取的钥匙素材，连上后即可完成 k2/s1 认证握手。
+        // 云端登录打通后改为 DigitalKeyAPI.downloadKey 动态下发。
+        authSession = DigitalKeyAuthSession(material: CapturedKey.material)
+        RLog("auth session armed, krBytes=\(CapturedKey.krByteCount)")
     }
 
     func configure(mac: String?, iv: [UInt8], key: [UInt8]) {
