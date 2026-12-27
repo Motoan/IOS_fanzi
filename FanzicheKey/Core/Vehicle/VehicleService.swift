@@ -36,7 +36,8 @@ struct VehicleService: Sendable {
     /// 下发一条远控指令并等待最终结果；返回给 UI 的提示文案
     @discardableResult
     func run(_ command: VehicleCommand, vin: String) async throws -> String {
-        let clientId = UUID().uuidString
+        // 安卓实测：clientId 就是 VIN（服务端按 clientId 关联车辆/版本中心会话）
+        let clientId = vin
         let application = try Self.payload(for: command)
         // 源端 CommandRequest.needSendMsg 默认 0（Kotlin 缺省值），带 1 会额外触发短信/push 通道
         let body = CommandRequest(clientId: clientId,
