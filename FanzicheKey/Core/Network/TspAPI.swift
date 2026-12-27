@@ -67,8 +67,41 @@ struct TspAPI: Sendable {
     }
 
     /// Java: getEntireCarInfo(@Query("vin") String)
+    /// 服务端同一字段可能是数字也可能是字符串，严格 Codable 会 typeMismatch，
+    /// 这里先取整包 JSON 再按字段宽松解析；解析失败把原文打进日志便于定位。
     func getEntireCarInfo(vin: String) async throws -> VehicleStatus {
-        try await client.requestEnvelope(Endpoints.TSP.getEntireCarInfo, query: [("vin", vin)])
+        let envelope = try await client.requestJSONValue(Endpoints.TSP.getEntireCarInfo,
+                                                         query: [("vin", vin)])
+        let code = envelope["code"]?.lenientInt ?? -1
+        guard code == 200 else {
+            let message = envelope["message"]?.lenientString
+                ?? envelope["errMessage"]?.lenientString ?? ""
+            RLog("车况接口返回 code=\(code) msg=\(message)")
+            throw APIError.business(code: code, message: message)
+        }
+        guard let data = envelope["data"], data != .null else {
+            RLog("车况接口 data 为空: \(Self.preview(envelope))")
+            throw APIError.emptyBody
+        }
+        if case .string(let raw) = data {
+            // 有些环境把 data 再套一层 JSON 字符串
+            if let json = try? JSONDecoder().decode(JSONValue.self, from: Data(raw.utf8)) {
+                RLog("车况 data 是 JSON 字符串，内层字段=\(json.objectKeys.prefix(20))")
+                return VehicleStatus.lenient(from: json)
+            }
+            RLog("车况 data 是字符串（疑似加密），长度=\(raw.count) 前缀=\(raw.prefix(80))")
+            throw APIError.emptyBody
+        }
+        let status = VehicleStatus.lenient(from: data)
+        if status.period == nil && status.lock == nil {
+            RLog("车况字段未命中，实际 keys=\(data.objectKeys.joined(separator: ","))")
+        }
+        return status    }
+
+    private static func preview(_ value: JSONValue) -> String {
+        guard let data = try? JSONEncoder().encode(value),
+              let text = String(data: data, encoding: .utf8) else { return "-" }
+        return String(text.prefix(400))
     }
 
     /// Java: getSimpleVehicleInfo(@Body VinRequest)

@@ -46,7 +46,8 @@ struct MainTabView: View {
             .task {
                 await session.refreshStatus()
                 while !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    // 官方 App 每 50 秒拉一次 getEntireCarInfo（抓包实测 13:59:55 → 14:00:45 → 14:01:35）
+                    try? await Task.sleep(nanoseconds: 50_000_000_000)
                     if Task.isCancelled { break }
                     await session.refreshStatus(silent: true)
                 }

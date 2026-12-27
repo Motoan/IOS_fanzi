@@ -49,9 +49,10 @@ extension HomeSnapshot {
         if let pressure = period?.frontLeftTirePressure, pressure > 0 {
             tirePressureBar = Double(pressure) / 100
         }
+        // 源端 VehicleStatus.isLocked：VehLockingState 0/1 = 未锁，2/3/4 = 已锁
         switch lock?.vehLockingState {
-        case 1: lockStateText = "已锁"
-        case 2: lockStateText = "未锁"
+        case 2, 3, 4: lockStateText = "已锁"
+        case 0, 1: lockStateText = "未锁"
         default: lockStateText = "未知"
         }
         onlineText = status.isOnLine == 1 ? "在线" : "离线"
