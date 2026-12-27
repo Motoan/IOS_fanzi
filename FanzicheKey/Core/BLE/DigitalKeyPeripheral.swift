@@ -81,17 +81,20 @@ final class DigitalKeyPeripheral: NSObject, ObservableObject {
     func send(_ request: BleFrame.Request) {
         guard let p = peripheral, let ch = dataChar else {
             lastMessage = "蓝牙通道未就绪"
+            RLog("send aborted: channel not ready")
             return
         }
         do {
             let frames = try BleFrame.buildFrames(request)
             for (i, frame) in frames.enumerated() {
+                RLog("TX msg=\(request.messageId) cmd=\(request.commandId) enc=\(request.isEncrypted) async=\(request.isAsync) frame[\(i)]=\(frame.map { String(format: "%02x", $0) }.joined())")
                 DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * BleConstants.interChunkDelay) {
                     p.writeValue(Data(frame), for: ch, type: .withResponse)
                 }
             }
         } catch {
             lastMessage = "组包失败: \(error)"
+            RLog("build frame failed: \(error)")
         }
     }
 }
@@ -101,6 +104,7 @@ final class DigitalKeyPeripheral: NSObject, ObservableObject {
 extension DigitalKeyPeripheral: CBCentralManagerDelegate {
     nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         Task { @MainActor in
+            RLog("central state changed: \(central.state.rawValue)")
             if central.state != .poweredOn {
                 self.state = .failed
                 self.lastMessage = "蓝牙状态异常: \(central.state.rawValue)"
@@ -114,6 +118,7 @@ extension DigitalKeyPeripheral: CBCentralManagerDelegate {
                                     rssi RSSI: NSNumber) {
         Task { @MainActor in
             self.lastRSSI = RSSI.intValue
+            RLog("discovered: name=\(peripheral.name ?? "nil") rssi=\(RSSI.intValue) targetMAC=\(self.targetMAC ?? "nil")")
             // 有目标 MAC 时按 MAC 过滤；iOS 拿不到 MAC，用广播名与 RSSI 兜底
             if let name = peripheral.name, let mac = self.targetMAC, !mac.isEmpty {
                 if !name.contains(mac.suffix(4)) && self.peripheral != nil { return }
@@ -122,6 +127,7 @@ extension DigitalKeyPeripheral: CBCentralManagerDelegate {
                 self.stopScan()
                 self.peripheral = peripheral
                 self.state = .connecting
+                RLog("connecting to \(peripheral.identifier.uuidString)")
                 central.connect(peripheral, options: nil)
             }
         }
@@ -130,6 +136,7 @@ extension DigitalKeyPeripheral: CBCentralManagerDelegate {
     nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         Task { @MainActor in
             self.state = .discovering
+            RLog("connected: \(peripheral.identifier.uuidString), discovering services")
             peripheral.delegate = self
             peripheral.discoverServices([GattProfile.service])
         }
@@ -141,6 +148,7 @@ extension DigitalKeyPeripheral: CBCentralManagerDelegate {
         Task { @MainActor in
             self.state = .failed
             self.lastMessage = "连接失败: \(error?.localizedDescription ?? "unknown")"
+            RLog("connect failed: \(error?.localizedDescription ?? "unknown")")
             self.peripheral = nil
         }
     }
@@ -151,6 +159,7 @@ extension DigitalKeyPeripheral: CBCentralManagerDelegate {
         Task { @MainActor in
             self.reset()
             self.lastMessage = "连接已断开"
+            RLog("disconnected: \(error?.localizedDescription ?? "no error")")
             self.peripheral = nil
         }
     }
@@ -210,16 +219,19 @@ extension DigitalKeyPeripheral: CBPeripheralDelegate {
                                 error: Error?) {
         guard let data = characteristic.value else { return }
         let bytes = [UInt8](data)
+        RLog("RX raw=\(bytes.map { String(format: "%02x", $0) }.joined())")
         Task { @MainActor in
             do {
                 if let resp = try self.assembler.feed(bytes, iv: self.iv, key: self.key) {
                     self.lastMessage = "RX msg=\(resp.messageId) cmd=\(resp.commandId) " +
                         (resp.checksumValid ? "CRC-OK" : "CRC-BAD")
+                    RLog("RX frame msg=\(resp.messageId) cmd=\(resp.commandId) crc=\(resp.checksumValid) payload=\(resp.payload.map { String(format: "%02x", $0) }.joined())")
                     // 认证链 / 移动终端信息：交给会话层生成回包，并沿用已经协商出的 k2
                     if let auth = self.authSession,
                        let reply = try? auth.handle(resp) {
                         if auth.k2.count == 16 {
                             self.configure(mac: nil, iv: auth.cardIV, key: auth.k2)
+                            RLog("k2 negotiated, switching session key")
                         }
                         self.send(reply)
                         self.state = auth.isAuthenticated ? .authenticated : .authenticating
@@ -227,6 +239,7 @@ extension DigitalKeyPeripheral: CBPeripheralDelegate {
                 }
             } catch {
                 self.lastMessage = "解帧失败: \(error)"
+                RLog("frame parse failed: \(error)")
             }
         }
     }

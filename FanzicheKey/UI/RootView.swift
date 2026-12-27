@@ -24,7 +24,7 @@ struct LoginPlaceholderView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VStack(spacing: 18) {
-                Text("凡凡车控")
+                Text("凡子车控")
                     .font(.system(size: 30, weight: .bold))
                     .foregroundStyle(.white)
                 Text("飞凡汽车 · 数字钥匙")
@@ -37,6 +37,7 @@ struct LoginPlaceholderView: View {
                     .textFieldStyle(.roundedBorder)
                     .keyboardType(.numberPad)
                 Button("登录") {
+                    RLog("login tapped, entering main view")
                     session.isLoggedIn = true
                 }
                 .buttonStyle(.borderedProminent)
