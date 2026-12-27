@@ -88,7 +88,7 @@ final class AppSession: ObservableObject {
 
     private let vehicleService = VehicleService()
 
-    func refreshStatus(silent: Bool = false) async {
+    func refreshStatus(silent: Bool = false, retry: Bool = true) async {
         guard let vin = currentVin, !vin.isEmpty else { return }
         do {
             let status = try await vehicleService.status(vin: vin)
@@ -101,6 +101,12 @@ final class AppSession: ObservableObject {
                 RLog("车况刷新 ok soc=\(snapshot.batteryPercent)% 续航=\(snapshot.rangeKm)km 锁=\(snapshot.lockStateText)")
             }
         } catch {
+            if retry, let apiError = error as? APIError, apiError.isTokenExpired,
+               await login.refreshTspToken() != nil {
+                RLog("【TOKEN-REFRESH】车况 token 失效已续期，重试一次")
+                await refreshStatus(silent: silent, retry: false)
+                return
+            }
             statusError = error.localizedDescription
             RLog("车况刷新失败: \(error.localizedDescription)")
         }
@@ -179,6 +185,7 @@ final class AppSession: ObservableObject {
         apply(saved)
         isLoggedIn = true
         RLog("恢复登录态 vin=\(saved.vin) userId=\(saved.userId)")
+        RLog("【TOKEN-RESTORE】phone=\(saved.phone) tsp=\(saved.tspToken) capi=\(saved.capiToken)")
         Task { [weak self] in
             await self?.validateToken()
         }
@@ -191,8 +198,8 @@ final class AppSession: ObservableObject {
         phone = session.phone
     }
 
-    /// 用 TSP 车辆列表校验 token 是否还有效；失效则回登录页
-    private func validateToken() async {
+    /// 用 TSP 车辆列表校验 token 是否还有效；失效则先静默续期，续期失败保留本地会话
+    private func validateToken(retry: Bool = true) async {
         do {
             let list: [VehicleInfo] = try await TspAPI(client: .shared).getCurrentVehicles()
             RLog("token 校验通过，车辆数=\(list.count)")
@@ -205,10 +212,34 @@ final class AppSession: ObservableObject {
             }
         } catch {
             RLog("token 校验失败: \(error.localizedDescription)")
-            if let apiError = error as? APIError, apiError.isTokenExpired {
-                logout()
+            guard let apiError = error as? APIError, apiError.isTokenExpired else { return }
+            if retry, await login.refreshTspToken() != nil {
+                RLog("【TOKEN-REFRESH】已静默续期，重新校验")
+                await validateToken(retry: false)
+                return
             }
+            // 调试阶段：续期失败也不踢回登录页，保留本地会话继续查看页面与日志
+            statusError = "登录态已过期且续期失败，请重新短信登录一次"
+            RLog("【TOKEN-REFRESH】CAPI 续期不可用，需要重新登录")
         }
+    }
+
+    /// 调试用：当前落盘的完整会话（Token 复用）
+    var rawSession: LoginSession? { login.restore() }
+    var debugTspToken: String { rawSession?.tspToken ?? "" }
+    var debugCapiToken: String { rawSession?.capiToken ?? "" }
+
+    /// 调试用：手工导入 token（避免反复短信登录）
+    func importDebugToken(phone: String, tspToken: String, vin: String) {
+        let session = login.saveManual(phone: phone,
+                                       tspToken: tspToken,
+                                       capiToken: "",
+                                       vin: vin)
+        login.apply(session)
+        apply(session)
+        isLoggedIn = true
+        toast = "调试 Token 已导入"
+        Task { await validateToken() }
     }
 
     // MARK: 发码 / 登录

@@ -35,6 +35,8 @@ struct LoginSession: Codable, Sendable {
     var vin: String
     var vehicles: [LoginVehicle]
     var savedAt: Date
+    /// CAPI 侧下发的续期凭证（有则可用于静默刷新 TSP token）
+    var refreshToken: String? = nil
 }
 
 enum LoginError: LocalizedError {
@@ -116,6 +118,35 @@ struct LoginService {
         defaults.set(data, forKey: Key.session)
         defaults.set(session.phone, forKey: Key.lastPhone)
         defaults.set(session.deviceId, forKey: Key.deviceId)
+        // 调试用：把完整凭证打到日志（PC 端 iphone_log.txt 可直接复制粘贴复用）
+        RLog("【TOKEN-SAVE】phone=\(session.phone) userId=\(session.userId) vin=\(session.vin)")
+        RLog("【TOKEN-SAVE】capi=\(session.capiToken)")
+        RLog("【TOKEN-SAVE】tsp=\(session.tspToken)")
+        RLog("【TOKEN-SAVE】refresh=\(session.refreshToken ?? "-")")
+        RLog("【TOKEN-SAVE】deviceId=\(session.deviceId) savedAt=\(session.savedAt)")
+    }
+
+    /// 调试用：手工导入已有 token，跳过短信登录
+    func saveManual(phone: String, tspToken: String, capiToken: String, vin: String) -> LoginSession {
+        let deviceId = deviceId()
+        let session = LoginSession(phone: phone,
+                                   userId: "",
+                                   deviceId: deviceId,
+                                   capiToken: capiToken,
+                                   tspToken: tspToken,
+                                   vin: vin,
+                                   vehicles: [LoginVehicle(vin: vin,
+                                                           licensePlate: nil,
+                                                           saleModelName: nil,
+                                                           paintColor: nil,
+                                                           modelId: nil,
+                                                           paintColorCode: nil,
+                                                           roleName: nil,
+                                                           isCurrent: true)],
+                                   savedAt: Date())
+        save(session)
+        RLog("【TOKEN-IMPORT】手工导入会话 vin=\(vin) phone=\(phone)")
+        return session
     }
 
     func clear() {
@@ -187,7 +218,7 @@ struct LoginService {
         guard !vehicles.isEmpty else { throw LoginError.noVehicle }
 
         let swap = try await swapToken(deviceId: deviceId)
-        RLog("token/swap ok userId=\(swap.userId) tspToken=\(swap.token.prefix(12))…")
+        RLog("token/swap ok userId=\(swap.userId) tspToken=\(swap.token.prefix(12))… refresh=\(swap.refresh?.prefix(8) ?? "-")")
         let chosen = vehicles.first(where: { $0.isCurrent }) ?? vehicles[0]
 
         var credentials = client.credentials
@@ -203,9 +234,41 @@ struct LoginService {
                                    tspToken: swap.token,
                                    vin: chosen.vin,
                                    vehicles: vehicles,
-                                   savedAt: Date())
+                                   savedAt: Date(),
+                                   refreshToken: swap.refresh)
         save(session)
         return session
+    }
+
+    /// TSP token 过期后静默续期：用本地 capiToken 重新 swap 一枚 zoneToken
+    /// 返回 nil 表示 CAPI 侧也失效，此时才需要重新短信登录
+    func refreshTspToken() async -> LoginSession? {
+        guard let saved = restore(), !saved.capiToken.isEmpty else {
+            RLog("【TOKEN-REFRESH】无 capiToken，跳过静默续期")
+            return nil
+        }
+        do {
+            let response = try await CapiAPI(client: client)
+                .swapToken(types: "2", deviceId: saved.deviceId)
+            let data = response["data"]
+            guard let token = data?["zoneToken"]?.stringValue, !token.isEmpty else {
+                RLog("【TOKEN-REFRESH】swap 未返回 zoneToken: \(Self.capiMessage(response, fallback: "-"))")
+                return nil
+            }
+            var updated = saved
+            updated.tspToken = token
+            updated.savedAt = Date()
+            if let refresh = data?["refreshToken"]?.stringValue, !refresh.isEmpty {
+                updated.refreshToken = refresh
+            }
+            save(updated)
+            apply(updated)
+            RLog("【TOKEN-REFRESH】续期成功 tsp=\(token)")
+            return updated
+        } catch {
+            RLog("【TOKEN-REFRESH】续期失败: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     /// 恢复会话时把本地 token 灌回请求器
@@ -314,13 +377,14 @@ struct LoginService {
         }
     }
 
-    private func swapToken(deviceId: String) async throws -> (token: String, userId: String) {
+    private func swapToken(deviceId: String) async throws -> (token: String, userId: String, refresh: String?) {
         let response = try await CapiAPI(client: client).swapToken(types: "2", deviceId: deviceId)
         let data = response["data"]
         guard let token = data?["zoneToken"]?.stringValue, !token.isEmpty else {
             throw LoginError.capi(message: Self.capiMessage(response, fallback: "换取 TSP token 失败"))
         }
-        return (token, data?["zoneUserId"]?.stringValue ?? client.credentials.userId)
+        let refresh = data?["refreshToken"]?.stringValue
+        return (token, data?["zoneUserId"]?.stringValue ?? client.credentials.userId, refresh)
     }
 
     // MARK: - 工具

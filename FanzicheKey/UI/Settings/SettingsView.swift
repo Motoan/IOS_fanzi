@@ -77,6 +77,9 @@ struct SettingsView: View {
             }
             Button("取消", role: .cancel) {}
         }
+        .sheet(isPresented: $showTokenImport) {
+            DebugTokenSheet().environmentObject(session)
+        }
     }
 
     // MARK: 偏好设置
@@ -87,6 +90,7 @@ struct SettingsView: View {
 
     @State private var license: LicenseStatus?
     @State private var showVehiclePicker = false
+    @State private var showTokenImport = false
 
     private var preferenceCard: some View {
         CardBox(padding: 16) {
@@ -248,6 +252,14 @@ struct SettingsView: View {
                            title: "诊断日志",
                            subtitle: diagHint) {
                     Button("上传") { Task { await uploadDiag() } }
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(Light.blue)
+                }
+                HairLine()
+                SettingRow(symbol: "key.horizontal", symbolTint: Light.green,
+                           title: "调试 Token",
+                           subtitle: "调试期免短信登录：查看当前 Token，或直接导入已有 Token") {
+                    Button("导入") { showTokenImport = true }
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(Light.blue)
                 }
