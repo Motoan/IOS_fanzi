@@ -1,0 +1,89 @@
+name: iOS Build & Verify
+
+# 没有 Mac 的验证路径：
+#   1. 编译（archive，不签名）→ 产出未签名 IPA，你本地用 Sideloadly / AltStore 自签
+#   2. 模拟器启动 + 截图 → 产物在 artifacts 里，可直接看 UI 有没有崩
+#
+# 用法：把整个 FanzicheKey 目录推到 GitHub，Actions 会自动跑。
+# 私有仓库同样有免费额度（macOS runner 计 10 倍分钟数）。
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available | head -20
+
+      - name: Build for device (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project FanzicheKey.xcodeproj \
+            -scheme FanzicheKey \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build_device.log
+          echo "--- 编译错误汇总 ---"
+          grep -E "error:" build_device.log || echo "无 error"
+
+      - name: Package unsigned IPA
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          echo "APP=$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qr FanzicheKey-unsigned.ipa Payload
+          ls -lh FanzicheKey-unsigned.ipa
+
+      - name: Build for simulator
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project FanzicheKey.xcodeproj \
+            -scheme FanzicheKey \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -derivedDataPath build_sim \
+            CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee build_sim.log | tail -30
+
+      - name: Boot simulator and screenshot
+        run: |
+          DEV=$(xcrun simctl list devices available | grep -m1 "iPhone 16 (" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "device=$DEV"
+          xcrun simctl boot "$DEV" || true
+          sleep 15
+          APP=$(find build_sim/Build/Products/Debug-iphonesimulator -maxdepth 1 -name "*.app" | head -1)
+          xcrun simctl install "$DEV" "$APP"
+          xcrun simctl launch "$DEV" com.fanzi.fanzichekey || true
+          sleep 8
+          xcrun simctl io "$DEV" screenshot home.png
+          ls -lh home.png
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fanziche-ios
+          path: |
+            FanzicheKey-unsigned.ipa
+            home.png
+            build_device.log
+            build_sim.log
+          if-no-files-found: warn
