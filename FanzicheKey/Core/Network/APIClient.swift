@@ -117,6 +117,8 @@ final class APIClient: @unchecked Sendable {
         return d
     }()
 
+    static let shared = APIClient()
+
     init(configuration: APIConfiguration = .default,
          credentials: APICredentials = APICredentials(),
          keys: APIKeys = APIKeys(),

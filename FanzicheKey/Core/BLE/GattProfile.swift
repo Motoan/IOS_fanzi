@@ -46,6 +46,9 @@ enum BleConstants {
     /// 请求（App→车）：0x1C；响应（车→App）：0x08
     static let flagRequest: UInt8 = 0x1C
     static let flagResponse: UInt8 = 0x08
+    /// 异步位：车端主动推送（真机 0x18 = 0x08 响应位 + 0x10 异步位）
+    /// 注意 flagRequest(0x1C) 本身已含该位，这里保留独立常量用于语义表达
+    static let flagAsync: UInt8 = 0x10
     /// 分片位（沿用 SDK 定义，长指令 >144 字节时使用）
     static let flagFragment: UInt8 = 0x01
     static let flagFirstChunk: UInt8 = 0x02
