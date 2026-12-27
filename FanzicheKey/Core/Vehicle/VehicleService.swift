@@ -38,10 +38,11 @@ struct VehicleService: Sendable {
     func run(_ command: VehicleCommand, vin: String) async throws -> String {
         let clientId = UUID().uuidString
         let application = try Self.payload(for: command)
+        // 源端 CommandRequest.needSendMsg 默认 0（Kotlin 缺省值），带 1 会额外触发短信/push 通道
         let body = CommandRequest(clientId: clientId,
                                   timestamp: Int64(Date().timeIntervalSince1970 * 1000),
                                   application: application,
-                                  needSendMsg: 1)
+                                  needSendMsg: 0)
 
         var credentials = client.credentials
         credentials.vin = vin
@@ -54,7 +55,12 @@ struct VehicleService: Sendable {
         } catch let APIError.business(code, message) where code == 700618 || code == 700617 {
             // 车机在浅睡/版本中心数据未就绪：先唤醒，等 5 秒再下发一次
             RLog("下发命中 \(code) \(message ?? "")，先唤醒车辆再重试")
-            _ = try? await api.wakeupVehicle(VinRequest(vin: vin))
+            do {
+                _ = try await api.wakeupVehicle(VinRequest(vin: vin))
+                RLog("唤醒成功，5 秒后重发")
+            } catch {
+                RLog("唤醒也失败: \(error.localizedDescription)")
+            }
             try await Task.sleep(nanoseconds: 5_000_000_000)
             let retryBody = CommandRequest(clientId: clientId,
                                            timestamp: Int64(Date().timeIntervalSince1970 * 1000),
