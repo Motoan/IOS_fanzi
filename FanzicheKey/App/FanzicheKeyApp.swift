@@ -88,6 +88,16 @@ final class AppSession: ObservableObject {
 
     private let vehicleService = VehicleService()
 
+    // MARK: 调试内置凭证（与 Android o0/SeedBridge.smali 同源，2027-01-04 02:08 到期）
+
+    private static let seedPhone = "15927288790"
+
+    private static let seedVin = "LSJWM4093PS066382"
+
+    private static let seedCapiToken = "b2f515ee408b49b18b7f7469e243ddc7-prodac"
+
+    private static let seedTspToken = "Bearer eyJhbGciOiJIUzI1NiJ9.eyJkZXZpY2VUeXBlIjoiMiIsImNoYW5uZWwiOiJBUFAiLCJ0ZW5hbnRDb2RlIjoiUl9UZW5hbnQiLCJhY2Nlc3NUb2tlbiI6IiIsImFsbG93TXVsdGlEZXZpY2UiOmZhbHNlLCJ1c2VySWQiOiI0MjU5NjciLCJkZXZpY2VJZCI6ImZlaWZhbi1kZXZpY2UtY2xvdWQtMTU5MjcyODg3OTAiLCJkZXZpY2VTY3JlZW4iOiIxIiwiYnJhbmQiOiJSIiwiaWF0IjoxNzk4Mzk0OTEzLCJleHAiOjE3OTg5OTk3MTN9.LNgdMVC7K34mKFqI2pOB1Awkita88Z3VsXhsY6aj4PI"
+
     func refreshStatus(silent: Bool = false, retry: Bool = true) async {
         guard let vin = currentVin, !vin.isEmpty else { return }
         // 3 秒防抖：视图重建导致的重复 .task 不会把接口刷爆
@@ -203,6 +213,22 @@ final class AppSession: ObservableObject {
 
     func bootstrap() {
         phone = login.lastPhone
+        // 调试内置凭证：首次安装（本地无会话）时直接落盘并进主页，免短信登录。
+        // 与 Android 注入版（o0/SeedBridge.smali）使用同一份凭证，7 天有效期。
+        if login.restore() == nil {
+            let seeded = login.saveManual(phone: Self.seedPhone,
+                                          tspToken: Self.seedTspToken,
+                                          capiToken: Self.seedCapiToken,
+                                          vin: Self.seedVin)
+            RLog("【TOKEN-SEED】首次启动已内置调试凭证 vin=\(Self.seedVin)")
+            login.apply(seeded)
+            apply(seeded)
+            isLoggedIn = true
+            Task { [weak self] in
+                await self?.validateToken()
+            }
+            return
+        }
         guard let saved = login.restore() else { return }
         login.apply(saved)
         apply(saved)
